@@ -5,12 +5,14 @@ import type { Metadata } from "next";
 
 import "@/components/docs/docs-layout.css";
 import "@/components/blog/blog-layout.css";
+import { BlogAuthorCard } from "@/components/blog/blog-author-card";
 import { DocsOutline } from "@/components/docs/docs-outline";
 import { ReadingProgress } from "@/components/site/reading-progress";
 import { JsonLd } from "@/components/ui/json-ld";
 import { TopicMarkdown } from "@/components/ui/markdown";
 import { formatFullDate } from "@/lib/format";
 import { SITE, SITE_URL } from "@/lib/site";
+import { getBlogAuthor } from "@/modules/blog/authors";
 import { formatIssueNumber } from "@/modules/blog/parse";
 import { getAdjacentBlogPosts, getBlogPost, listBlogSlugs } from "@/modules/blog/posts";
 import { extractHeadings } from "@/modules/content/markdown";
@@ -74,6 +76,10 @@ export default async function BlogPostPage({ params }: Props) {
   if (!post) notFound();
 
   const { newer, older } = await getAdjacentBlogPosts(slug);
+  const authorProfile = getBlogAuthor(post.author);
+  const authorSameAs = [authorProfile?.github, authorProfile?.x, authorProfile?.website].filter(
+    (item): item is string => Boolean(item),
+  );
   const headings = extractHeadings(post.body);
   const publishedDay = formatFullDate(post.publishedAt);
   const updatedDay = formatFullDate(post.updatedAt);
@@ -87,7 +93,9 @@ export default async function BlogPostPage({ params }: Props) {
     description: post.description,
     author: {
       "@type": "Person",
-      name: post.author,
+      name: authorProfile?.name ?? post.author,
+      ...(authorProfile?.github ? { url: authorProfile.github } : {}),
+      ...(authorSameAs.length > 0 ? { sameAs: authorSameAs } : {}),
     },
     publisher: {
       "@type": "Organization",
@@ -132,7 +140,15 @@ export default async function BlogPostPage({ params }: Props) {
             <dl className="blog-meta-strip" aria-label="文章信息">
               <div className="blog-meta-strip__item">
                 <dt>作者</dt>
-                <dd>{post.author}</dd>
+                <dd>
+                  {authorProfile ? (
+                    <a href="#article-author" className="blog-meta-strip__link">
+                      {authorProfile.name}
+                    </a>
+                  ) : (
+                    post.author
+                  )}
+                </dd>
               </div>
               <div className="blog-meta-strip__item">
                 <dt>发布</dt>
@@ -172,6 +188,8 @@ export default async function BlogPostPage({ params }: Props) {
         <div className="blog-grid mt-8">
           <article className="blog-article-main">
             <TopicMarkdown markdown={post.body} assetBasePath={`/blog/${post.slug}`} />
+
+            {authorProfile && <BlogAuthorCard author={authorProfile} />}
 
             <footer className="blog-footer">
               <div className="blog-footer__bar">

@@ -117,6 +117,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.blog-meta-strip__link {
+  color: var(--ink);
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.blog-meta-strip__link:hover {
+  color: var(--seal);
+  text-decoration: underline;
+}
+
 .blog-header__tags {
   display: flex;
   flex-wrap: wrap;
@@ -213,8 +224,110 @@
   white-space: nowrap;
 }
 
+.blog-author {
+  position: relative;
+  margin-top: 2.5rem;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper);
+  padding: 1.25rem 1.4rem;
+}
+
+.blog-author__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.blog-author__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+}
+
+.blog-author__name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.blog-author__role {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+
+.blog-author__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.blog-author__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 30px;
+  padding: 0 0.65rem;
+  border: 1px solid var(--rule-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease,
+    background-color 150ms ease;
+}
+
+.blog-author__link:hover {
+  border-color: var(--seal);
+  background: var(--seal-tint);
+  color: var(--seal);
+}
+
+.blog-author__link:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.blog-author__link-platform {
+  color: var(--ink-3);
+  letter-spacing: 0.06em;
+}
+
+.blog-author__link:hover .blog-author__link-platform {
+  color: var(--seal);
+}
+
+.blog-author__link-handle {
+  letter-spacing: 0.02em;
+}
+
+.blog-author__bio {
+  margin: 0.85rem 0 0;
+  font-size: 0.90625rem;
+  line-height: 1.7;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
 .blog-footer {
-  margin-top: 3rem;
+  margin-top: 2rem;
   border-top: 1px solid var(--rule-strong);
   padding-top: 1.25rem;
 }

@@ -4,8 +4,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { BlogAuthorCard } from "@/components/blog/blog-author-card";
 import { TopicMarkdown } from "@/components/ui/markdown";
 import { parseMermaidFlowchart } from "@/components/ui/mermaid-diagram";
+import { formatSocialHandle, getBlogAuthor } from "@/modules/blog/authors";
 import { formatIssueNumber, parseBlogPostSource } from "@/modules/blog/parse";
 import { renderBlogRssXml } from "@/modules/blog/rss";
 import { matchBlogPosts, readAllBlogPosts, toBlogSummary } from "@/modules/blog/store";
@@ -189,5 +191,27 @@ ${"正文内容测试。".repeat(25)}
     expect(html3).toContain('src="/blog/local-ai-engines-openai-api/docs-ollama-openai-annotated.png"');
     expect(html3).toContain('href="/tools/llama-cpp"');
     expect(html3).not.toContain('node="[object Object]"');
+  });
+
+  it("维护并渲染博客作者档案与 GitHub、X 账号链接", async () => {
+    const posts = await readAllBlogPosts();
+    for (const post of posts) {
+      const author = getBlogAuthor(post.author);
+      expect(author).not.toBeNull();
+    }
+
+    const author = getBlogAuthor("guoxudong")!;
+    expect(author.github).toBe("https://github.com/sunny0826");
+    expect(author.x).toBe("https://x.com/guoxudong_");
+    expect(formatSocialHandle(author.github!)).toBe("@sunny0826");
+    expect(formatSocialHandle(author.x!)).toBe("@guoxudong_");
+
+    const html = renderToStaticMarkup(createElement(BlogAuthorCard, { author }));
+    expect(html).toContain('id="article-author"');
+    expect(html).toContain('href="https://github.com/sunny0826"');
+    expect(html).toContain("@sunny0826");
+    expect(html).toContain('href="https://x.com/guoxudong_"');
+    expect(html).toContain("@guoxudong_");
+    expect(html).toContain(author.bio);
   });
 });
