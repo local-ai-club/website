@@ -4,8 +4,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { BlogAuthorPopover } from "@/components/blog/blog-author-popover";
 import { TopicMarkdown } from "@/components/ui/markdown";
 import { parseMermaidFlowchart } from "@/components/ui/mermaid-diagram";
+import { formatSocialHandle, getBlogAuthor } from "@/modules/blog/authors";
 import { formatIssueNumber, parseBlogPostSource } from "@/modules/blog/parse";
 import { renderBlogRssXml } from "@/modules/blog/rss";
 import { matchBlogPosts, readAllBlogPosts, toBlogSummary } from "@/modules/blog/store";
@@ -31,6 +33,13 @@ describe("blog module", () => {
     expect(formatIssueNumber(post2!.issueNumber)).toBe("NO.02");
     expect(post2!.tags).toContain("GGUF");
     expect(post2!.tags).toContain("MLX");
+
+    const post3 = posts.find((item) => item.slug === "local-ai-engines-openai-api");
+    expect(post3).toBeDefined();
+    expect(post3!.issueNumber).toBe(3);
+    expect(formatIssueNumber(post3!.issueNumber)).toBe("NO.03");
+    expect(post3!.tags).toContain("llama.cpp");
+    expect(post3!.tags).toContain("OpenAI API");
 
     for (const item of posts) {
       const imageRefs = [...item.body.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((match) => match[1]!);
@@ -162,5 +171,48 @@ ${"正文内容测试。".repeat(25)}
     expect(html2).toContain('src="/blog/local-ai-formats-quantization/hf-mlx-config-annotated.png"');
     expect(html2).toContain('src="/blog/local-ai-formats-quantization/hf-unsloth-gguf-annotated.png"');
     expect(html2).not.toContain('node="[object Object]"');
+
+    const post3 = posts.find((item) => item.slug === "local-ai-engines-openai-api")!;
+    const html3 = renderToStaticMarkup(
+      createElement(TopicMarkdown, {
+        markdown: post3.body,
+        assetBasePath: `/blog/${post3.slug}`,
+      }),
+    );
+
+    expect(html3).toContain('class="article-refs-heading"');
+    expect(html3).toContain('id="ref-1"');
+    expect(html3).toContain('id="ref-6"');
+    expect(html3).toContain('class="article-cite"');
+    expect(html3).toContain('class="article-pipeline"');
+    expect(html3).toContain('class="article-figure__frame article-figure__trigger"');
+    expect(html3).toContain('src="/blog/local-ai-engines-openai-api/gh-llamacpp-server-annotated.png"');
+    expect(html3).toContain('src="/blog/local-ai-engines-openai-api/gh-mlxlm-server-annotated.png"');
+    expect(html3).toContain('src="/blog/local-ai-engines-openai-api/docs-ollama-openai-annotated.png"');
+    expect(html3).toContain('href="/tools/llama-cpp"');
+    expect(html3).not.toContain('node="[object Object]"');
+  });
+
+  it("维护并渲染博客作者 hover 弹窗及 GitHub、X 账号链接", async () => {
+    const posts = await readAllBlogPosts();
+    for (const post of posts) {
+      const author = getBlogAuthor(post.author);
+      expect(author).not.toBeNull();
+    }
+
+    const author = getBlogAuthor("guoxudong")!;
+    expect(author.bio).toBe("OSS engineer｜Developer Advocate，关注本地 AI、开源基础设施与开源实践");
+    expect(author.github).toBe("https://github.com/sunny0826");
+    expect(author.x).toBe("https://x.com/guoxudong_");
+    expect(formatSocialHandle(author.github!)).toBe("@sunny0826");
+    expect(formatSocialHandle(author.x!)).toBe("@guoxudong_");
+
+    const html = renderToStaticMarkup(createElement(BlogAuthorPopover, { author }));
+    expect(html).toContain('class="blog-author-pop__trigger"');
+    expect(html).toContain('href="https://github.com/sunny0826"');
+    expect(html).toContain("@sunny0826");
+    expect(html).toContain('href="https://x.com/guoxudong_"');
+    expect(html).toContain("@guoxudong_");
+    expect(html).toContain(author.bio);
   });
 });
