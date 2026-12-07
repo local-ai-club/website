@@ -32,6 +32,13 @@ describe("blog module", () => {
     expect(post2!.tags).toContain("GGUF");
     expect(post2!.tags).toContain("MLX");
 
+    const post3 = posts.find((item) => item.slug === "local-ai-engines-openai-api");
+    expect(post3).toBeDefined();
+    expect(post3!.issueNumber).toBe(3);
+    expect(formatIssueNumber(post3!.issueNumber)).toBe("NO.03");
+    expect(post3!.tags).toContain("llama.cpp");
+    expect(post3!.tags).toContain("OpenAI API");
+
     for (const item of posts) {
       const imageRefs = [...item.body.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((match) => match[1]!);
       for (const relPath of imageRefs) {
@@ -162,5 +169,25 @@ ${"正文内容测试。".repeat(25)}
     expect(html2).toContain('src="/blog/local-ai-formats-quantization/hf-mlx-config-annotated.png"');
     expect(html2).toContain('src="/blog/local-ai-formats-quantization/hf-unsloth-gguf-annotated.png"');
     expect(html2).not.toContain('node="[object Object]"');
+
+    const post3 = posts.find((item) => item.slug === "local-ai-engines-openai-api")!;
+    const html3 = renderToStaticMarkup(
+      createElement(TopicMarkdown, {
+        markdown: post3.body,
+        assetBasePath: `/blog/${post3.slug}`,
+      }),
+    );
+
+    expect(html3).toContain('class="article-refs-heading"');
+    expect(html3).toContain('id="ref-1"');
+    expect(html3).toContain('id="ref-6"');
+    expect(html3).toContain('class="article-cite"');
+    expect(html3).toContain('class="article-pipeline"');
+    expect(html3).toContain('class="article-figure__frame article-figure__trigger"');
+    expect(html3).toContain('src="/blog/local-ai-engines-openai-api/gh-llamacpp-server-annotated.png"');
+    expect(html3).toContain('src="/blog/local-ai-engines-openai-api/gh-mlxlm-server-annotated.png"');
+    expect(html3).toContain('src="/blog/local-ai-engines-openai-api/docs-ollama-openai-annotated.png"');
+    expect(html3).toContain('href="/tools/llama-cpp"');
+    expect(html3).not.toContain('node="[object Object]"');
   });
 });
