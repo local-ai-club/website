@@ -3,12 +3,14 @@ import { ArrowRight, Rss } from "lucide-react";
 import type { Metadata } from "next";
 
 import "@/components/blog/blog-layout.css";
+import { BlogAuthorPopover } from "@/components/blog/blog-author-popover";
 import { CropMarks } from "@/components/ui/crop-marks";
 import { ListRow } from "@/components/ui/list-row";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Tag } from "@/components/ui/tag";
 import { formatFullDate, formatShortDate } from "@/lib/format";
 import { SITE, SITE_URL } from "@/lib/site";
+import { getBlogAuthor } from "@/modules/blog/authors";
 import { formatIssueNumber } from "@/modules/blog/parse";
 import { listBlogPosts } from "@/modules/blog/posts";
 
@@ -38,6 +40,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function BlogIndexPage() {
   const posts = await listBlogPosts();
   const [lead, ...rest] = posts;
+  const leadAuthor = lead ? getBlogAuthor(lead.author) : null;
 
   return (
     <div className="blog-route page-container pt-10 pb-0 lg:pt-14">
@@ -88,7 +91,7 @@ export default async function BlogIndexPage() {
             <p className="mt-3 text-pretty text-base leading-relaxed text-ink-2">{lead.summary}</p>
 
             <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs leading-5 tracking-[0.06em] text-ink-3">
-              <span>{lead.author}</span>
+              <span>{leadAuthor ? <BlogAuthorPopover author={leadAuthor} /> : lead.author}</span>
               <span aria-hidden="true">·</span>
               <time dateTime={lead.publishedAt.toISOString()}>{formatFullDate(lead.publishedAt)}</time>
               <span aria-hidden="true">·</span>

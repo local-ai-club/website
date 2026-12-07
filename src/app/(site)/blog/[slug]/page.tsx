@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 
 import "@/components/docs/docs-layout.css";
 import "@/components/blog/blog-layout.css";
-import { BlogAuthorCard } from "@/components/blog/blog-author-card";
+import { BlogAuthorPopover } from "@/components/blog/blog-author-popover";
 import { DocsOutline } from "@/components/docs/docs-outline";
 import { ReadingProgress } from "@/components/site/reading-progress";
 import { JsonLd } from "@/components/ui/json-ld";
@@ -140,15 +140,7 @@ export default async function BlogPostPage({ params }: Props) {
             <dl className="blog-meta-strip" aria-label="文章信息">
               <div className="blog-meta-strip__item">
                 <dt>作者</dt>
-                <dd>
-                  {authorProfile ? (
-                    <a href="#article-author" className="blog-meta-strip__link">
-                      {authorProfile.name}
-                    </a>
-                  ) : (
-                    post.author
-                  )}
-                </dd>
+                <dd>{authorProfile ? <BlogAuthorPopover author={authorProfile} /> : post.author}</dd>
               </div>
               <div className="blog-meta-strip__item">
                 <dt>发布</dt>
@@ -188,8 +180,6 @@ export default async function BlogPostPage({ params }: Props) {
         <div className="blog-grid mt-8">
           <article className="blog-article-main">
             <TopicMarkdown markdown={post.body} assetBasePath={`/blog/${post.slug}`} />
-
-            {authorProfile && <BlogAuthorCard author={authorProfile} />}
 
             <footer className="blog-footer">
               <div className="blog-footer__bar">

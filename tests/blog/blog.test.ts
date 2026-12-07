@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { BlogAuthorCard } from "@/components/blog/blog-author-card";
+import { BlogAuthorPopover } from "@/components/blog/blog-author-popover";
 import { TopicMarkdown } from "@/components/ui/markdown";
 import { parseMermaidFlowchart } from "@/components/ui/mermaid-diagram";
 import { formatSocialHandle, getBlogAuthor } from "@/modules/blog/authors";
@@ -193,7 +193,7 @@ ${"正文内容测试。".repeat(25)}
     expect(html3).not.toContain('node="[object Object]"');
   });
 
-  it("维护并渲染博客作者档案与 GitHub、X 账号链接", async () => {
+  it("维护并渲染博客作者 hover 弹窗及 GitHub、X 账号链接", async () => {
     const posts = await readAllBlogPosts();
     for (const post of posts) {
       const author = getBlogAuthor(post.author);
@@ -201,13 +201,14 @@ ${"正文内容测试。".repeat(25)}
     }
 
     const author = getBlogAuthor("guoxudong")!;
+    expect(author.bio).toBe("OSS engineer｜Developer Advocate，关注本地 AI、开源基础设施与开源实践");
     expect(author.github).toBe("https://github.com/sunny0826");
     expect(author.x).toBe("https://x.com/guoxudong_");
     expect(formatSocialHandle(author.github!)).toBe("@sunny0826");
     expect(formatSocialHandle(author.x!)).toBe("@guoxudong_");
 
-    const html = renderToStaticMarkup(createElement(BlogAuthorCard, { author }));
-    expect(html).toContain('id="article-author"');
+    const html = renderToStaticMarkup(createElement(BlogAuthorPopover, { author }));
+    expect(html).toContain('class="blog-author-pop__trigger"');
     expect(html).toContain('href="https://github.com/sunny0826"');
     expect(html).toContain("@sunny0826");
     expect(html).toContain('href="https://x.com/guoxudong_"');
