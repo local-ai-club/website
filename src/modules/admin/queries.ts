@@ -31,9 +31,15 @@ export async function listQueueItems(params: QueueParams): Promise<{ items: Admi
   if (params.itemType) conditions.push(eq(feedItems.itemType, params.itemType));
   if (params.q) conditions.push(ilike(feedItems.title, `%${params.q.replace(/[%_\\]/g, "\\$&")}%`));
   const where = and(...conditions);
+  const triagePriority = sql`case ${feedItems.raw}->'triage'->>'verdict'
+    when 'approve' then 0
+    when 'maybe' then 1
+    when 'reject' then 3
+    else 2
+  end`;
   const order =
     params.status === "pending"
-      ? [desc(feedItems.score), sql`${feedItems.publishedAt} desc nulls last`, desc(feedItems.id)]
+      ? [triagePriority, desc(feedItems.score), sql`${feedItems.publishedAt} desc nulls last`, desc(feedItems.id)]
       : [sql`${feedItems.decidedAt} desc nulls last`, desc(feedItems.id)];
 
   const [items, totals] = await Promise.all([

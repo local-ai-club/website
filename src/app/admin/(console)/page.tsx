@@ -67,7 +67,7 @@ async function OverviewBody() {
                 >
                   <span className="inline-flex flex-wrap items-center gap-2">
                     <Tag tone="seal">{item.sourceName}</Tag>
-                    <span className="line-clamp-1">{item.excerpt}</span>
+                    <span className="line-clamp-1">{item.summaryZh || item.excerpt}</span>
                   </span>
                 </ListRow>
               ))}

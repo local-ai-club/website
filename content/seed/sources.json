@@ -295,7 +295,7 @@
       "topicHints": [
         "inference-engines"
       ],
-      "minScore": 6
+      "minScore": 7
     },
     {
       "name": "arXiv：端侧语言模型",
@@ -307,7 +307,7 @@
       "topicHints": [
         "hardware-guide"
       ],
-      "minScore": 6
+      "minScore": 7
     },
     {
       "name": "arXiv：大模型量化",
@@ -319,7 +319,7 @@
       "topicHints": [
         "quantization-formats"
       ],
-      "minScore": 6
+      "minScore": 7
     }
   ]
 }

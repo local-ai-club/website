@@ -15,8 +15,15 @@ import { FEED_ITEM_STATUS_LABELS, FEED_ITEM_TYPE_LABELS } from "@/modules/conten
 import { getQueueItem } from "@/modules/admin/queries";
 import { requireAdmin } from "@/modules/admin-auth/session";
 import { listTopics } from "@/modules/content/queries";
+import { parseTriage, TRIAGE_VERDICT_LABELS, type TriageVerdict } from "@/modules/ingest/triage-schema";
 import { deleteFeedItem, queueAction } from "@/app/admin/actions";
 import { formatDateTime } from "@/lib/format";
+
+const VERDICT_TONES: Record<TriageVerdict, "seal" | "amber" | "red"> = {
+  approve: "seal",
+  maybe: "amber",
+  reject: "red",
+};
 
 async function ReviewBody({ id }: { id: number }) {
   await requireAdmin();
@@ -26,6 +33,7 @@ async function ReviewBody({ id }: { id: number }) {
   const topicList = await listTopics();
   const topics = topicList.map((topic) => ({ slug: topic.slug, name: topic.name }));
   const matched = (item.raw?.matchedTerms as string[] | undefined) ?? [];
+  const triage = parseTriage(item.raw);
   const statusTone =
     item.status === "approved" ? "seal" : item.status === "rejected" ? "red" : item.status === "archived" ? "neutral" : "amber";
 
@@ -85,6 +93,18 @@ async function ReviewBody({ id }: { id: number }) {
             <section>
               <SectionHeading title="为什么进了池子" />
               <dl className="mt-3 space-y-2 text-sm leading-6">
+                {triage && (
+                  <div>
+                    <dt className="text-ink-3">AI 预审建议</dt>
+                    <dd className="mt-1 space-y-1">
+                      <p>
+                        <Tag tone={VERDICT_TONES[triage.verdict]}>{TRIAGE_VERDICT_LABELS[triage.verdict]}</Tag>
+                        <span className="ml-2 font-mono text-xs text-ink-3">{triage.model}</span>
+                      </p>
+                      <p className="text-ink-2">{triage.reason}</p>
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt className="text-ink-3">命中的关键词</dt>
                   <dd className="font-mono text-[13px]">{matched.length > 0 ? matched.join("、") : "官方来源，不要求命中"}</dd>

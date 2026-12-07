@@ -3,15 +3,14 @@ import { Suspense } from "react";
 
 export const metadata = { title: "待审池" };
 
-import { SelectAll } from "@/components/admin/select-all";
 import { PageTitle } from "@/components/admin/form-layout";
+import { QueueTableForm } from "@/components/admin/queue-table-form";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/forms";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { Tag } from "@/components/ui/tag";
 import { AutoSubmitForm } from "@/components/ui/auto-submit-form";
 import { Pagination } from "@/components/ui/pagination";
-import { queueAction } from "@/app/admin/actions";
 import {
   FEED_ITEM_STATUSES,
   FEED_ITEM_STATUS_LABELS,
@@ -22,15 +21,26 @@ import {
 } from "@/modules/content/contracts";
 import { ADMIN_PAGE_SIZE, getQueueCounts, listAdminSources, listQueueItems } from "@/modules/admin/queries";
 import { requireAdmin } from "@/modules/admin-auth/session";
+import {
+  parseTriage,
+  TRIAGE_VERDICT_LABELS,
+  type TriageVerdict,
+} from "@/modules/ingest/triage-schema";
 import { formatShortDate } from "@/lib/format";
 import { totalPages } from "@/modules/content/filters";
 import { asRoute } from "@/lib/routes";
 
 const TAB_NOTES: Record<FeedItemStatus, string> = {
-  pending: "等人工判断，分数高的在前",
+  pending: "AI 推荐排在前面，核对后可一键通过并发布",
   approved: "访客可见",
   rejected: "包括被判为不相关的，调词典和阈值时可以回看",
   archived: "不再展示，需要时可以打回",
+};
+
+const VERDICT_TONES: Record<TriageVerdict, "seal" | "amber" | "red"> = {
+  approve: "seal",
+  maybe: "amber",
+  reject: "red",
 };
 
 function parseStatus(value: string | string[] | undefined): FeedItemStatus {
@@ -78,6 +88,9 @@ async function QueueBody({ searchParams }: Pick<PageProps<"/admin/queue">, "sear
   };
   const pages = totalPages(total, ADMIN_PAGE_SIZE);
   const matched = (item: (typeof items)[number]) => (item.raw?.matchedTerms as string[] | undefined) ?? [];
+  const rows = items.map((item) => ({ item, triage: parseTriage(item.raw) }));
+  const recommendedCount = rows.filter((row) => row.triage?.verdict === "approve").length;
+  const rejectedSuggestedCount = rows.filter((row) => row.triage?.verdict === "reject").length;
 
   return (
     <>
@@ -140,20 +153,12 @@ async function QueueBody({ searchParams }: Pick<PageProps<"/admin/queue">, "sear
         </p>
       </div>
 
-      <form action={queueAction} className="mt-4">
-        {status === "pending" && items.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3 border-b border-rule py-3">
-            <SelectAll />
-            <span className="text-sm text-ink-2">全选本页</span>
-            <Button type="submit" name="bulk" value="approved" variant="solid" size="sm">
-              批量通过
-            </Button>
-            <Button type="submit" name="bulk" value="rejected" variant="danger" size="sm">
-              批量拒绝
-            </Button>
-          </div>
-        )}
-
+      <QueueTableForm
+        status={status}
+        hasItems={items.length > 0}
+        recommendedCount={recommendedCount}
+        rejectedSuggestedCount={rejectedSuggestedCount}
+      >
         {items.length === 0 ? (
           <p className="border-b border-rule py-8 text-sm leading-relaxed text-ink-2">
             这个状态下没有内容。
@@ -172,7 +177,7 @@ async function QueueBody({ searchParams }: Pick<PageProps<"/admin/queue">, "sear
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => (
+                {rows.map(({ item, triage }) => (
                   <tr key={item.id}>
                     {status === "pending" && (
                       <td>
@@ -180,20 +185,34 @@ async function QueueBody({ searchParams }: Pick<PageProps<"/admin/queue">, "sear
                           type="checkbox"
                           name="ids"
                           value={item.id}
-                          aria-label={`选择：${item.title}`}
+                          data-triage={triage?.verdict ?? ""}
+                          aria-label={`选择：${item.titleZh ?? item.title}`}
                           className="h-4 w-4 rounded-none border-rule-strong accent-seal"
                         />
                       </td>
                     )}
                     <td className="max-w-[34rem]">
-                      <Link
-                        href={`/admin/queue/${item.id}`}
-                        className="font-medium text-ink hover:text-seal hover:underline"
-                      >
-                        {item.titleZh ?? item.title}
-                      </Link>
-                      <p className="mt-0.5 line-clamp-1 text-[13px] leading-5 text-ink-3">{item.excerpt}</p>
-                      {matched(item).length > 0 && (
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        {triage && (
+                          <Tag tone={VERDICT_TONES[triage.verdict]}>{TRIAGE_VERDICT_LABELS[triage.verdict]}</Tag>
+                        )}
+                        <Link
+                          href={`/admin/queue/${item.id}`}
+                          className="font-medium text-ink hover:text-seal hover:underline"
+                        >
+                          {item.titleZh ?? item.title}
+                        </Link>
+                      </div>
+                      {item.titleZh && (
+                        <p className="mt-0.5 line-clamp-1 font-mono text-xs leading-5 text-ink-3">{item.title}</p>
+                      )}
+                      <p className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-ink-2">
+                        {item.summaryZh || item.excerpt}
+                      </p>
+                      {triage && (
+                        <p className="mt-1 text-xs leading-5 text-ink-3">预审：{triage.reason}</p>
+                      )}
+                      {!triage && matched(item).length > 0 && (
                         <p className="mt-1 font-mono text-xs leading-5 text-ink-3">命中：{matched(item).join("、")}</p>
                       )}
                     </td>
@@ -239,7 +258,7 @@ async function QueueBody({ searchParams }: Pick<PageProps<"/admin/queue">, "sear
             </table>
           </div>
         )}
-      </form>
+      </QueueTableForm>
 
       <Pagination
         page={page}

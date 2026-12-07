@@ -52,6 +52,18 @@ jobs:
           INGEST_TRIGGER: cron
         run: npm run ingest -- --cron
 
+      - name: Run AI triage & Chinese draft enrichment
+        continue-on-error: true
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GITHUB_TOKEN: ${{ secrets.INGEST_GITHUB_TOKEN || github.token }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          LLM_TRIAGE_MODE: ${{ secrets.LLM_TRIAGE_MODE }}
+          LLM_TRIAGE_MAX_APPROVE: ${{ secrets.LLM_TRIAGE_MAX_APPROVE }}
+        run: npm run triage
+
       - name: Check public content fingerprint
         id: fingerprint
         env:

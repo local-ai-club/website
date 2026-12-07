@@ -70,4 +70,26 @@ describe("scoreEntry", () => {
       "quantization-formats",
     ]);
   });
+
+  it("避免 Llamasoft、Datasette sandbox 与泛 embedding 误命中，同时保留真实型号", () => {
+    expect(scoreEntry({ title: "Porting Old Llamasoft Games to iOS", excerpt: "" }, makeSource()).relevant).toBe(false);
+    expect(scoreEntry({ title: "Homomorphically Encrypted Llama3-8B", excerpt: "" }, makeSource()).relevant).toBe(true);
+    expect(scoreEntry({ title: "Running Llama 3.1 locally", excerpt: "" }, makeSource()).relevant).toBe(true);
+    expect(
+      scoreEntry({ title: "Datasette Apps running in a sandbox against SQLite", excerpt: "" }, makeSource()).relevant,
+    ).toBe(false);
+    expect(
+      scoreEntry({ title: "What Sentence Embeddings Know About Propositional Decomposition", excerpt: "" }, makeSource())
+        .relevant,
+    ).toBe(false);
+    expect(
+      scoreEntry({ title: "Local embedding model benchmark for RAG", excerpt: "" }, makeSource()).topics,
+    ).toContain("local-rag");
+    expect(
+      scoreEntry(
+        { title: "The little things that shipped in November", excerpt: "New Desktop experience (get started)" },
+        makeSource({ topicHints: ["local-image-generation"] }),
+      ).topics,
+    ).toEqual(["local-image-generation"]);
+  });
 });

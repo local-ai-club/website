@@ -19,6 +19,7 @@
     "db:seed": "tsx scripts/seed.ts",
     "admin:create": "tsx scripts/create-admin.ts",
     "ingest": "tsx scripts/ingest.ts",
+    "triage": "tsx scripts/triage.ts",
     "seed:import-drafts": "tsx scripts/import-drafts.ts",
     "preview:standalone": "sh scripts/preview-standalone.sh",
     "check:search": "tsx scripts/check-search.ts"

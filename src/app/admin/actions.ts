@@ -90,20 +90,15 @@ async function applyFeedItemStatus(ids: number[], status: FeedItemStatus): Promi
 const isFeedItemStatus = (value: string): value is FeedItemStatus =>
   (FEED_ITEM_STATUSES as readonly string[]).includes(value);
 
-export async function queueAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+function selectedIdsFromForm(formData: FormData): number[] {
+  return formData
+    .getAll("ids")
+    .map(Number)
+    .filter((id) => Number.isInteger(id) && id > 0)
+    .slice(0, MAX_BULK_IDS);
+}
 
-  const bulk = formData.get("bulk");
-  if (typeof bulk === "string" && isFeedItemStatus(bulk)) {
-    const ids = formData
-      .getAll("ids")
-      .map(Number)
-      .filter((id) => Number.isInteger(id) && id > 0)
-      .slice(0, MAX_BULK_IDS);
-    if (ids.length > 0) await applyFeedItemStatus(ids, bulk);
-    return;
-  }
-
+async function applySingleQueueAction(formData: FormData): Promise<boolean> {
   const single: Array<[name: string, status: FeedItemStatus]> = [
     ["approve", "approved"],
     ["reject", "rejected"],
@@ -115,9 +110,53 @@ export async function queueAction(formData: FormData): Promise<void> {
     if (typeof raw === "string") {
       const id = Number(raw);
       if (Number.isInteger(id) && id > 0) await applyFeedItemStatus([id], status);
-      return;
+      return true;
     }
   }
+  return false;
+}
+
+export async function queueAction(formData: FormData): Promise<void> {
+  await requireAdmin();
+
+  const bulk = formData.get("bulk");
+  if (typeof bulk === "string" && isFeedItemStatus(bulk)) {
+    const ids = selectedIdsFromForm(formData);
+    if (ids.length > 0) await applyFeedItemStatus(ids, bulk);
+    return;
+  }
+
+  await applySingleQueueAction(formData);
+}
+
+export async function queueFormAction(
+  _previous: ActionState | null,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireAdmin();
+
+  const bulk = formData.get("bulk");
+  if (bulk === "approved_and_deploy") {
+    const ids = selectedIdsFromForm(formData);
+    if (ids.length === 0) return failureState("请先勾选要通过并发布的条目。");
+    await applyFeedItemStatus(ids, "approved");
+    const deploy = await triggerStaticDeploy();
+    if (!deploy.ok) {
+      return failureState(`已通过 ${ids.length} 条，但触发线上发布失败：${deploy.message}`);
+    }
+    return { ok: true, error: null, message: `已通过 ${ids.length} 条。${deploy.message}` };
+  }
+
+  if (typeof bulk === "string" && isFeedItemStatus(bulk)) {
+    const ids = selectedIdsFromForm(formData);
+    if (ids.length === 0) return failureState("请先勾选要操作的条目。");
+    await applyFeedItemStatus(ids, bulk);
+    const verb = bulk === "approved" ? "通过" : bulk === "rejected" ? "拒绝" : "更新";
+    return { ok: true, error: null, message: `已${verb} ${ids.length} 条。` };
+  }
+
+  await applySingleQueueAction(formData);
+  return successState;
 }
 
 export async function updateFeedItem(id: number, _previous: ActionState, formData: FormData): Promise<ActionState> {
