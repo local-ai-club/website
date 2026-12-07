@@ -7,6 +7,7 @@ import type { Root } from "mdast";
 
 import "./markdown-media.css";
 import { asRoute } from "@/lib/routes";
+import { ArticleFigure, ZoomableImage } from "@/components/ui/article-image";
 import { MarkdownCell, MarkdownTable } from "@/components/ui/markdown-table";
 import { MermaidDiagram } from "@/components/ui/mermaid-diagram";
 import { remarkReferences } from "@/components/ui/remark-references";
@@ -77,15 +78,7 @@ function buildComponents(assetBasePath?: string): Components {
         const title = typeof onlyChild.properties?.title === "string" ? onlyChild.properties.title : undefined;
         const resolvedSrc = resolveAssetSrc(rawSrc, assetBasePath);
         if (resolvedSrc) {
-          return (
-            <figure className="article-figure">
-              <div className="article-figure__frame">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={resolvedSrc} alt={alt} title={title} loading="lazy" className="article-figure__img" />
-              </div>
-              {alt && <figcaption className="article-figure__caption">{alt}</figcaption>}
-            </figure>
-          );
+          return <ArticleFigure src={resolvedSrc} alt={alt} title={title} />;
         }
       }
       return <p className={className}>{children}</p>;
@@ -93,10 +86,7 @@ function buildComponents(assetBasePath?: string): Components {
     img({ src, alt, title }) {
       const resolvedSrc = resolveAssetSrc(typeof src === "string" ? src : undefined, assetBasePath);
       if (!resolvedSrc) return null;
-      return (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img src={resolvedSrc} alt={alt ?? ""} title={title} loading="lazy" className="article-figure__img" />
-      );
+      return <ZoomableImage src={resolvedSrc} alt={alt ?? ""} title={title} />;
     },
     pre({ children }) {
       const mermaidCode = extractMermaidCode(children);

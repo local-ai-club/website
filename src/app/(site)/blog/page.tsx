@@ -85,7 +85,7 @@ export default async function BlogIndexPage() {
               <Tag tone="seal">{formatIssueNumber(lead.issueNumber)}</Tag>
             </div>
 
-            <p className="mt-3 max-w-[64ch] text-pretty text-base leading-relaxed text-ink-2">{lead.summary}</p>
+            <p className="mt-3 text-pretty text-base leading-relaxed text-ink-2">{lead.summary}</p>
 
             <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs leading-5 tracking-[0.06em] text-ink-3">
               <span>{lead.author}</span>
