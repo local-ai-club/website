@@ -156,6 +156,8 @@ ${"正文内容测试。".repeat(25)}
     expect(html2).toContain('id="ref-6"');
     expect(html2).toContain('class="article-cite"');
     expect(html2).toContain('class="article-pipeline"');
+    expect(html2).toContain('class="article-figure__frame article-figure__trigger"');
+    expect(html2).toContain('aria-haspopup="dialog"');
     expect(html2).toContain('src="/blog/local-ai-formats-quantization/hf-mlx-files-annotated.png"');
     expect(html2).toContain('src="/blog/local-ai-formats-quantization/hf-mlx-config-annotated.png"');
     expect(html2).toContain('src="/blog/local-ai-formats-quantization/hf-unsloth-gguf-annotated.png"');
