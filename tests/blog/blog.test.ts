@@ -41,6 +41,13 @@ describe("blog module", () => {
     expect(post3!.tags).toContain("llama.cpp");
     expect(post3!.tags).toContain("OpenAI API");
 
+    const post4 = posts.find((item) => item.slug === "local-ai-agent-runtime-params");
+    expect(post4).toBeDefined();
+    expect(post4!.issueNumber).toBe(4);
+    expect(formatIssueNumber(post4!.issueNumber)).toBe("NO.04");
+    expect(post4!.tags).toContain("Agent");
+    expect(post4!.tags).toContain("Tool Calling");
+
     for (const item of posts) {
       const imageRefs = [...item.body.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((match) => match[1]!);
       for (const relPath of imageRefs) {
@@ -191,6 +198,28 @@ ${"正文内容测试。".repeat(25)}
     expect(html3).toContain('src="/blog/local-ai-engines-openai-api/docs-ollama-openai-annotated.png"');
     expect(html3).toContain('href="/tools/llama-cpp"');
     expect(html3).not.toContain('node="[object Object]"');
+
+    const post4 = posts.find((item) => item.slug === "local-ai-agent-runtime-params")!;
+    const html4 = renderToStaticMarkup(
+      createElement(TopicMarkdown, {
+        markdown: post4.body,
+        assetBasePath: `/blog/${post4.slug}`,
+      }),
+    );
+
+    expect(html4).toContain('class="article-refs-heading"');
+    expect(html4).toContain('id="ref-1"');
+    expect(html4).toContain('id="ref-6"');
+    expect(html4).toContain('class="article-cite"');
+    expect(html4).toContain('class="article-pipeline"');
+    expect(html4).toContain('class="article-figure__frame article-figure__trigger"');
+    expect(html4).toContain('src="/blog/local-ai-agent-runtime-params/hf-qwen3-generation-config-annotated.png"');
+    expect(html4).toContain('src="/blog/local-ai-agent-runtime-params/hf-qwen3-best-practices-annotated.png"');
+    expect(html4).toContain('src="/blog/local-ai-agent-runtime-params/gh-llamacpp-fc-annotated.png"');
+    expect(html4).toContain('href="/blog/local-ai-hardware-math"');
+    expect(html4).toContain('href="/blog/local-ai-formats-quantization"');
+    expect(html4).toContain('href="/blog/local-ai-engines-openai-api"');
+    expect(html4).not.toContain('node="[object Object]"');
   });
 
   it("维护并渲染博客作者 hover 弹窗及 GitHub、X 账号链接", async () => {
