@@ -53,6 +53,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
+const TITLE_PHRASE_RE =
+  /([A-Za-z0-9][A-Za-z0-9._+-]*(?:\s+[A-Za-z0-9][A-Za-z0-9._+-]*){1,2}|(?<=\s)[\p{Script=Han}]{2,4}(?=\s))/gu;
+
+function renderTitle(title: string) {
+  return title.split(TITLE_PHRASE_RE).map((part, index) =>
+    index % 2 === 1 ? (
+      <span key={index} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
 export default async function BlogPostPage({ params }: Props) {
   const { slug } = await params;
   const post = await getBlogPost(slug);
@@ -91,8 +106,8 @@ export default async function BlogPostPage({ params }: Props) {
       <ReadingProgress />
 
       <div className="blog-route blog-shell">
-        <header data-header-banner className="blog-header blog-grid">
-          <div className="blog-header__main">
+        <header data-header-banner className="blog-header">
+          <div className="blog-header__top">
             <nav aria-label="面包屑">
               <ol className="flex flex-wrap items-center gap-1.5 font-mono text-xs leading-5 text-ink-3">
                 <li>
@@ -107,8 +122,37 @@ export default async function BlogPostPage({ params }: Props) {
               </ol>
             </nav>
 
-            <h1 className="blog-header__title">{post.title}</h1>
-            <p className="blog-header__summary">{post.summary}</p>
+            <span className="blog-header__kicker">原创博客</span>
+          </div>
+
+          <h1 className="blog-header__title">{renderTitle(post.title)}</h1>
+          <p className="blog-header__summary">{post.summary}</p>
+
+          <div className="blog-header__meta">
+            <dl className="blog-meta-strip" aria-label="文章信息">
+              <div className="blog-meta-strip__item">
+                <dt>作者</dt>
+                <dd>{post.author}</dd>
+              </div>
+              <div className="blog-meta-strip__item">
+                <dt>发布</dt>
+                <dd>
+                  <time dateTime={post.publishedAt.toISOString()}>{publishedDay}</time>
+                </dd>
+              </div>
+              {showUpdated && (
+                <div className="blog-meta-strip__item">
+                  <dt>更新</dt>
+                  <dd>
+                    <time dateTime={post.updatedAt.toISOString()}>{updatedDay}</time>
+                  </dd>
+                </div>
+              )}
+              <div className="blog-meta-strip__item">
+                <dt>阅读</dt>
+                <dd>约 {post.readingMinutes} 分钟</dd>
+              </div>
+            </dl>
 
             {post.tags.length > 0 && (
               <ul className="blog-header__tags" aria-label="文章标签">
@@ -123,34 +167,6 @@ export default async function BlogPostPage({ params }: Props) {
               </ul>
             )}
           </div>
-
-          <aside className="blog-meta-panel" aria-label="文章信息">
-            <span className="blog-meta-panel__issue">{formatIssueNumber(post.issueNumber)} · 原创博客</span>
-            <dl className="blog-meta-panel__list">
-              <div className="blog-meta-panel__row">
-                <dt>作者</dt>
-                <dd>{post.author}</dd>
-              </div>
-              <div className="blog-meta-panel__row">
-                <dt>发布</dt>
-                <dd>
-                  <time dateTime={post.publishedAt.toISOString()}>{publishedDay}</time>
-                </dd>
-              </div>
-              {showUpdated && (
-                <div className="blog-meta-panel__row">
-                  <dt>更新</dt>
-                  <dd>
-                    <time dateTime={post.updatedAt.toISOString()}>{updatedDay}</time>
-                  </dd>
-                </div>
-              )}
-              <div className="blog-meta-panel__row">
-                <dt>阅读</dt>
-                <dd>约 {post.readingMinutes} 分钟</dd>
-              </div>
-            </dl>
-          </aside>
         </header>
 
         <div className="blog-grid mt-8">
