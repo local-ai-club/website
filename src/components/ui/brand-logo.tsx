@@ -1,6 +1,49 @@
+import { Fragment } from "react";
+
+import { SITE } from "@/lib/site";
+import { cn } from "@/lib/utils";
+
 export interface BrandLogoProps {
   size?: number;
   className?: string;
+}
+
+export interface BrandWordmarkProps {
+  name?: string;
+  className?: string;
+}
+
+export function BrandWordmark({ name = SITE.name, className }: BrandWordmarkProps) {
+  const parts = name.trim().split(/\s+/);
+  const accentIndex = parts.findIndex((part) => part.toUpperCase() === "AI");
+
+  return (
+    <span
+      className={cn(
+        "font-brand leading-none font-semibold tracking-[0.08em] uppercase [word-spacing:0.06em]",
+        className,
+      )}
+    >
+      {parts.map((part, index) => {
+        const isAccent = index === accentIndex;
+        const isTail = accentIndex !== -1 && index > accentIndex;
+        return (
+          <Fragment key={`${part}-${index}`}>
+            {index > 0 ? " " : null}
+            <span
+              className={cn(
+                isAccent && "text-seal",
+                isTail &&
+                  "font-medium text-ink-2 transition-colors duration-150 group-hover/brand:text-ink",
+              )}
+            >
+              {part}
+            </span>
+          </Fragment>
+        );
+      })}
+    </span>
+  );
 }
 
 export function BrandLogo({ size = 28, className }: BrandLogoProps) {

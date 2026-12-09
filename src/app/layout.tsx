@@ -31,6 +31,16 @@ const jetbrainsMono = localFont({
   adjustFontFallback: false,
 });
 
+const chakraPetch = localFont({
+  src: [
+    { path: "./fonts/ChakraPetch-500-latin.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/ChakraPetch-600-latin.woff2", weight: "600", style: "normal" },
+  ],
+  variable: "--font-chakra-petch",
+  display: "swap",
+  adjustFontFallback: "Arial",
+});
+
 // 根布局会预渲染为静态外壳，此处不写入依赖部署环境的 SITE_URL。
 export const metadata: Metadata = {
   title: {
@@ -47,7 +57,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="zh-CN"
       suppressHydrationWarning
-      className={`${grotesk.variable} ${geologica.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${grotesk.variable} ${geologica.variable} ${jetbrainsMono.variable} ${chakraPetch.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col">
         <ThemeProvider>{children}</ThemeProvider>

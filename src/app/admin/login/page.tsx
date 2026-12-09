@@ -4,8 +4,8 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { LoginForm } from "@/components/admin/login-form";
+import { BrandLogo, BrandWordmark } from "@/components/ui/brand-logo";
 import { getCurrentAdminId } from "@/modules/admin-auth/session";
-import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = { title: "登录", robots: { index: false, follow: false } };
 
@@ -24,8 +24,12 @@ export default function AdminLoginPage({ searchParams }: PageProps<"/admin/login
     <>
       <header className="sticky top-0 z-40 border-b border-rule-strong bg-bar text-bar-fg">
         <div className="page-container flex h-[72px] items-center gap-x-5">
-          <Link href="/" className="font-display text-xl leading-none font-semibold tracking-[-0.01em] text-ink">
-            {SITE.name}
+          <Link
+            href="/"
+            className="group/brand inline-flex items-center gap-2 text-[1.0625rem] leading-none whitespace-nowrap text-ink no-underline"
+          >
+            <BrandLogo size={24} className="shrink-0" />
+            <BrandWordmark />
           </Link>
           <span className="font-mono text-xs leading-none tracking-[0.16em] text-ink-3 uppercase">管理后台</span>
         </div>
