@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 
 import "./site-chrome.css";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { BrandLogo } from "@/components/ui/brand-logo";
+import { BrandLogo, BrandWordmark } from "@/components/ui/brand-logo";
 import { useMounted } from "@/lib/mounted";
 import { SITE } from "@/lib/site";
 
@@ -226,9 +226,9 @@ export function SiteHeader() {
       )}
       <header className="v-nav" data-floating={floating}>
         <div className="v-chrome-container v-nav__inner">
-          <Link href="/" className="v-nav__brand" aria-label={`${SITE.name} 首页`}>
+          <Link href="/" className="v-nav__brand group/brand" aria-label={`${SITE.name} 首页`}>
             <BrandLogo size={28} className="v-nav__logo" />
-            <span>{SITE.name}</span>
+            <BrandWordmark />
           </Link>
 
           <nav aria-label="主导航">

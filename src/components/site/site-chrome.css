@@ -110,11 +110,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-family: var(--vc-display);
-  font-size: 1.25rem;
-  font-weight: 400;
-  font-variation-settings: "SHRP" 100;
-  letter-spacing: -0.02em;
+  font-size: 1.1875rem;
   color: var(--vc-ink);
   text-decoration: none;
   white-space: nowrap;
@@ -236,13 +232,10 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-family: var(--vc-display);
   font-size: 1.0625rem;
-  font-weight: 400;
-  font-variation-settings: "SHRP" 100;
-  letter-spacing: -0.02em;
   color: var(--vc-ink);
   text-decoration: none;
+  white-space: nowrap;
   width: fit-content;
 }
 

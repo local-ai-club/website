@@ -3,7 +3,7 @@ import { Rss, Search } from "lucide-react";
 
 import "./site-chrome.css";
 import { FooterWordmark } from "@/components/site/footer-wordmark";
-import { BrandLogo } from "@/components/ui/brand-logo";
+import { BrandLogo, BrandWordmark } from "@/components/ui/brand-logo";
 import { asRoute } from "@/lib/routes";
 import { SITE } from "@/lib/site";
 
@@ -42,9 +42,9 @@ export function SiteFooter() {
       <div className="v-chrome-container">
         <div className="v-footer__top">
           <div className="v-footer__brand-col">
-            <Link href="/" className="v-footer__brand">
+            <Link href="/" className="v-footer__brand group/brand">
               <BrandLogo size={24} className="v-footer__brand-logo" />
-              <span>{SITE.name}</span>
+              <BrandWordmark />
             </Link>
             <p className="v-footer__bio">把 AI 跑在自己的设备上。</p>
           </div>
