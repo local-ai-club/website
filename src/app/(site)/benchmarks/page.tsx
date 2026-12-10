@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { BenchmarksView } from "@/components/site/benchmarks-view";
-import { fetchOfficialBenchmarks } from "@/modules/community/official-catalog";
+import { fetchOfficialCatalogData } from "@/modules/community/official-catalog";
 
 export const metadata: Metadata = {
   title: "实测榜单",
@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default async function BenchmarksPage() {
-  const officialBenchmarks = await fetchOfficialBenchmarks();
+  const { benchmarks: officialBenchmarks, artifactMeta } = await fetchOfficialCatalogData();
 
   return (
     <section className="page-container py-10 lg:py-14">
@@ -27,7 +27,7 @@ export default async function BenchmarksPage() {
           R2 目录基线 · SUPABASE 社区实测
         </span>
       </header>
-      <BenchmarksView officialBenchmarks={officialBenchmarks} />
+      <BenchmarksView officialBenchmarks={officialBenchmarks} artifactMeta={artifactMeta} />
     </section>
   );
 }

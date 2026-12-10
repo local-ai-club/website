@@ -1,6 +1,11 @@
 export const DEFAULT_CATALOG_BUNDLE_URL =
   "https://updates.guoxudong.io/catalog/v1/catalog.bundle.json";
 
+export interface CatalogArtifactMeta {
+  title: string;
+  quantization: string;
+}
+
 export interface OfficialBenchmarkEntry {
   id: string;
   artifact_id: string;
@@ -57,8 +62,8 @@ function asNonEmptyString(value: unknown, fallback = ""): string {
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
-function indexArtifacts(catalogObj: unknown): Map<string, { title: string; quantization: string }> {
-  const meta = new Map<string, { title: string; quantization: string }>();
+function indexArtifacts(catalogObj: unknown): Map<string, CatalogArtifactMeta> {
+  const meta = new Map<string, CatalogArtifactMeta>();
   if (!catalogObj || typeof catalogObj !== "object") return meta;
   const models = (catalogObj as { models?: unknown }).models;
   if (!Array.isArray(models)) return meta;
@@ -79,6 +84,12 @@ function indexArtifacts(catalogObj: unknown): Map<string, { title: string; quant
     }
   }
   return meta;
+}
+
+export function parseOfficialCatalogMeta(raw: unknown): Record<string, CatalogArtifactMeta> {
+  if (!raw || typeof raw !== "object") return {};
+  const doc = raw as { catalog?: unknown };
+  return Object.fromEntries(indexArtifacts(doc.catalog));
 }
 
 export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry[] {
@@ -143,10 +154,13 @@ export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry
   });
 }
 
-export async function fetchOfficialBenchmarks(): Promise<OfficialBenchmarkEntry[]> {
+export async function fetchOfficialCatalogData(): Promise<{
+  benchmarks: OfficialBenchmarkEntry[];
+  artifactMeta: Record<string, CatalogArtifactMeta>;
+}> {
   const url = (process.env.INFERYARD_CATALOG_BUNDLE_URL ?? DEFAULT_CATALOG_BUNDLE_URL).trim();
   if (!url || url === "off" || url === "disabled") {
-    return [];
+    return { benchmarks: [], artifactMeta: {} };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
@@ -159,12 +173,20 @@ export async function fetchOfficialBenchmarks(): Promise<OfficialBenchmarkEntry[
       signal: controller.signal,
       next: { revalidate: 300 },
     });
-    if (!res.ok) return [];
+    if (!res.ok) return { benchmarks: [], artifactMeta: {} };
     const data: unknown = await res.json();
-    return parseOfficialCatalogBundle(data);
+    return {
+      benchmarks: parseOfficialCatalogBundle(data),
+      artifactMeta: parseOfficialCatalogMeta(data),
+    };
   } catch {
-    return [];
+    return { benchmarks: [], artifactMeta: {} };
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function fetchOfficialBenchmarks(): Promise<OfficialBenchmarkEntry[]> {
+  const { benchmarks } = await fetchOfficialCatalogData();
+  return benchmarks;
 }

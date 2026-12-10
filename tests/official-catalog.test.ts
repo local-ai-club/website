@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { parseOfficialCatalogBundle } from "@/modules/community/official-catalog";
+import {
+  parseOfficialCatalogBundle,
+  parseOfficialCatalogMeta,
+} from "@/modules/community/official-catalog";
 
 describe("parseOfficialCatalogBundle", () => {
   it("extracts official evidence with model metadata and sorts by pass_rate then speed", () => {
@@ -93,5 +96,24 @@ describe("parseOfficialCatalogBundle", () => {
     expect(rows[0].speed_tps).toBeNull();
     expect(rows[0].pass_rate).toBeNull();
     expect(rows[0].passed).toBeNull();
+  });
+
+  it("extracts artifact title and quantization metadata even without official evidence", () => {
+    const meta = parseOfficialCatalogMeta({
+      catalog: {
+        models: [
+          {
+            id: "smollm2-135m",
+            title: "SmolLM2-135M",
+            artifacts: [{ id: "model-smollm2-135m", quantization: "Q4_K_M" }],
+          },
+        ],
+      },
+      evidence: {},
+    });
+    expect(meta["model-smollm2-135m"]).toEqual({
+      title: "SmolLM2-135M",
+      quantization: "Q4_K_M",
+    });
   });
 });
