@@ -1,0 +1,182 @@
+"use client";
+
+import type { Session } from "@supabase/supabase-js";
+
+import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
+import type {
+  MyBenchmarkSubmission,
+  PublicBenchmarkSubmission,
+  PublicCommunityAggregate,
+  PublicUserProfile,
+  SubmissionVisibility,
+  UserProfileRecord,
+} from "@/modules/community/contracts";
+
+function requireClient() {
+  const client = getSupabaseBrowserClient();
+  if (!client) {
+    throw new Error("未配置 Supabase 连接（请设置 NEXT_PUBLIC_SUPABASE_URL 与 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY）");
+  }
+  return client;
+}
+
+export async function signInWithGitHub(nextPath = "/me"): Promise<void> {
+  const client = requireClient();
+  const safeNext = nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/me";
+  const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
+  const { error } = await client.auth.signInWithOAuth({
+    provider: "github",
+    options: { redirectTo },
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function signOutAccount(): Promise<void> {
+  const client = getSupabaseBrowserClient();
+  if (!client) return;
+  const { error } = await client.auth.signOut();
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function getBrowserSession(): Promise<Session | null> {
+  const client = getSupabaseBrowserClient();
+  if (!client) return null;
+  const { data } = await client.auth.getSession();
+  return data.session;
+}
+
+export async function ensureAndFetchMyProfile(): Promise<UserProfileRecord | null> {
+  const client = requireClient();
+  const rpcRes = await client.rpc("ensure_my_profile");
+  if (!rpcRes.error && rpcRes.data) {
+    return rpcRes.data as UserProfileRecord;
+  }
+  const { data, error } = await client
+    .from("user_profiles")
+    .select("id, user_id, github_id, github_login, display_name, avatar_url, bio, trust_level, created_at, updated_at")
+    .maybeSingle();
+  if (error) {
+    throw new Error(error.message);
+  }
+  return (data as UserProfileRecord | null) ?? null;
+}
+
+export async function updateMyProfile(input: { display_name: string; bio: string }): Promise<UserProfileRecord> {
+  const client = requireClient();
+  const { data: userData } = await client.auth.getUser();
+  const uid = userData.user?.id;
+  if (!uid) throw new Error("请先登录");
+  const { data, error } = await client
+    .from("user_profiles")
+    .update({
+      display_name: input.display_name.trim().slice(0, 80),
+      bio: input.bio.trim().slice(0, 280),
+    })
+    .eq("user_id", uid)
+    .select("id, user_id, github_id, github_login, display_name, avatar_url, bio, trust_level, created_at, updated_at")
+    .single();
+  if (error) throw new Error(error.message);
+  return data as UserProfileRecord;
+}
+
+export async function fetchMySubmissions(): Promise<MyBenchmarkSubmission[]> {
+  const client = requireClient();
+  const { data, error } = await client
+    .from("benchmark_submissions")
+    .select(
+      "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, binding_confidence, visibility, note, note_updated_at, status, reject_reason, reviewed_at, created_at",
+    )
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(200);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as MyBenchmarkSubmission[];
+}
+
+export async function updateMySubmission(
+  id: number,
+  patch: { visibility: SubmissionVisibility; note: string },
+): Promise<MyBenchmarkSubmission> {
+  const client = requireClient();
+  const { data, error } = await client
+    .from("benchmark_submissions")
+    .update({
+      visibility: patch.visibility,
+      note: patch.note.trim().slice(0, 280),
+    })
+    .eq("id", id)
+    .select(
+      "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, binding_confidence, visibility, note, note_updated_at, status, reject_reason, reviewed_at, created_at",
+    )
+    .single();
+  if (error) throw new Error(error.message);
+  return data as MyBenchmarkSubmission;
+}
+
+export async function withdrawMySubmission(id: number): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("withdraw_submission", { p_id: id });
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchPublicUserProfile(login: string): Promise<PublicUserProfile | null> {
+  const client = getSupabaseBrowserClient();
+  if (!client || !login.trim()) return null;
+  const { data, error } = await client
+    .from("public_user_profiles")
+    .select("github_login, display_name, avatar_url, bio, created_at")
+    .eq("github_login", login.trim())
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data as PublicUserProfile | null) ?? null;
+}
+
+export async function fetchPublicUserSubmissions(login: string): Promise<PublicBenchmarkSubmission[]> {
+  const client = getSupabaseBrowserClient();
+  if (!client || !login.trim()) return [];
+  const { data, error } = await client
+    .from("public_benchmark_submissions")
+    .select(
+      "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, created_at",
+    )
+    .eq("visibility", "public")
+    .eq("submitter_login", login.trim())
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as PublicBenchmarkSubmission[];
+}
+
+export async function fetchPublicBenchmarks(): Promise<{
+  aggregates: PublicCommunityAggregate[];
+  submissions: PublicBenchmarkSubmission[];
+}> {
+  const client = getSupabaseBrowserClient();
+  if (!client) return { aggregates: [], submissions: [] };
+  const [aggRes, subRes] = await Promise.all([
+    client
+      .from("public_community_aggregates")
+      .select(
+        "artifact_id, hardware_class, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, median_tps, p25_tps, p75_tps, median_pass_rate, sample_count, contributor_count, updated_at",
+      )
+      .order("sample_count", { ascending: false })
+      .limit(200),
+    client
+      .from("public_benchmark_submissions")
+      .select(
+        "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, created_at",
+      )
+      .order("created_at", { ascending: false })
+      .limit(200),
+  ]);
+  if (aggRes.error) throw new Error(aggRes.error.message);
+  if (subRes.error) throw new Error(subRes.error.message);
+  return {
+    aggregates: (aggRes.data ?? []) as PublicCommunityAggregate[],
+    submissions: (subRes.data ?? []) as PublicBenchmarkSubmission[],
+  };
+}

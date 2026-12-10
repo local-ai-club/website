@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 import "./site-chrome.css";
+import { AuthNavControl } from "@/components/site/auth-nav-control";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BrandLogo, BrandWordmark } from "@/components/ui/brand-logo";
 import { useMounted } from "@/lib/mounted";
@@ -12,6 +13,7 @@ import { SITE } from "@/lib/site";
 
 const NAV_ITEMS = [
   { href: "/directory", label: "工具目录" },
+  { href: "/benchmarks", label: "实测榜单" },
   { href: "/topics", label: "技术方案" },
   { href: "/blog", label: "博客" },
   { href: "/feed", label: "最新动态" },
@@ -236,6 +238,7 @@ export function SiteHeader() {
           </nav>
 
           <div className="v-nav__end">
+            <AuthNavControl />
             <ThemeToggle />
             <button
               type="button"
@@ -263,6 +266,15 @@ export function SiteHeader() {
                   </Link>
                 </li>
               ))}
+              <li>
+                <Link
+                  href="/me"
+                  className="v-nav__drawer-link"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  我的空间
+                </Link>
+              </li>
               <li>
                 <Link
                   href="/search"

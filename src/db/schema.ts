@@ -1,8 +1,10 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   customType,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -11,7 +13,17 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
+
+import type {
+  BindingConfidence,
+  ReasoningMode,
+  SpeedMetric,
+  SubmissionStatus,
+  SubmissionVisibility,
+  UserTrustLevel,
+} from "@/modules/community/contracts";
 
 import type {
   FeedItemStatus,
@@ -224,4 +236,99 @@ export const admins = pgTable(
     createdAt,
   },
   (t) => [uniqueIndex("admins_email_idx").on(t.email)],
+).enableRLS();
+
+export const userProfiles = pgTable(
+  "user_profiles",
+  {
+    id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
+    userId: uuid("user_id").notNull().unique(),
+    githubId: text("github_id").notNull(),
+    githubLogin: text("github_login").notNull(),
+    displayName: text("display_name").notNull().default(""),
+    avatarUrl: text("avatar_url").notNull().default(""),
+    bio: text("bio").notNull().default(""),
+    trustLevel: text("trust_level").$type<UserTrustLevel>().notNull().default("standard"),
+    createdAt,
+    updatedAt,
+  },
+  (t) => [
+    uniqueIndex("user_profiles_github_id_idx").on(t.githubId),
+    uniqueIndex("user_profiles_github_login_idx").on(t.githubLogin),
+    check("user_profiles_trust_level_check", sql`${t.trustLevel} in ('standard', 'trusted', 'blocked')`),
+    check("user_profiles_bio_len_check", sql`char_length(${t.bio}) <= 280`),
+  ],
+).enableRLS();
+
+export const benchmarkSubmissions = pgTable(
+  "benchmark_submissions",
+  {
+    id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => userProfiles.userId, { onDelete: "cascade" }),
+    schemaVersion: text("schema_version").notNull().default("community-submission.v1"),
+    artifactId: text("artifact_id").notNull(),
+    modelSourceRef: text("model_source_ref").notNull().default(""),
+    bindingConfidence: text("binding_confidence")
+      .$type<BindingConfidence>()
+      .notNull()
+      .default("catalog_matched"),
+    engine: text("engine").notNull(),
+    backend: text("backend").notNull(),
+    suite: text("suite").notNull(),
+    bundleVersion: text("bundle_version").notNull(),
+    scorerVersion: text("scorer_version").notNull(),
+    reasoningMode: text("reasoning_mode").$type<ReasoningMode>().notNull(),
+    speedMetric: text("speed_metric").$type<SpeedMetric>().notNull(),
+    speedTps: doublePrecision("speed_tps"),
+    passed: integer("passed"),
+    total: integer("total"),
+    passRate: doublePrecision("pass_rate"),
+    peakMemBytes: bigint("peak_mem_bytes", { mode: "number" }),
+    hardwareLabel: text("hardware_label").notNull(),
+    hardwareClass: text("hardware_class").notNull(),
+    sourceManifestSha256: text("source_manifest_sha256").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    visibility: text("visibility").$type<SubmissionVisibility>().notNull().default("public"),
+    note: text("note").notNull().default(""),
+    noteUpdatedAt: timestamp("note_updated_at", { withTimezone: true }),
+    status: text("status").$type<SubmissionStatus>().notNull().default("pending"),
+    rejectReason: text("reject_reason"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt,
+    updatedAt,
+  },
+  (t) => [
+    uniqueIndex("benchmark_submissions_idempotency_idx").on(
+      t.userId,
+      t.sourceManifestSha256,
+      t.artifactId,
+    ),
+    index("benchmark_submissions_user_created_idx").on(t.userId, t.createdAt.desc(), t.id.desc()),
+    index("benchmark_submissions_approved_artifact_idx")
+      .on(t.artifactId, t.hardwareClass, t.createdAt.desc())
+      .where(sql`${t.status} = 'approved'`),
+    index("benchmark_submissions_pending_idx")
+      .on(t.createdAt.desc(), t.id.desc())
+      .where(sql`${t.status} = 'pending'`),
+    check(
+      "benchmark_submissions_binding_check",
+      sql`${t.bindingConfidence} in ('catalog_matched', 'unmatched_local')`,
+    ),
+    check("benchmark_submissions_reasoning_check", sql`${t.reasoningMode} in ('off', 'on')`),
+    check(
+      "benchmark_submissions_speed_metric_check",
+      sql`${t.speedMetric} in ('decode_tps', 'output_tps')`,
+    ),
+    check(
+      "benchmark_submissions_visibility_check",
+      sql`${t.visibility} in ('public', 'anonymous')`,
+    ),
+    check(
+      "benchmark_submissions_status_check",
+      sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn')`,
+    ),
+    check("benchmark_submissions_note_len_check", sql`char_length(${t.note}) <= 280`),
+  ],
 ).enableRLS();
