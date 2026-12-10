@@ -255,12 +255,16 @@ export async function dispatchAdminAction(
       const id = parsePosInt(payload.id);
       if (!id) return fail("无效的测评记录 ID", 400);
       const now = new Date().toISOString();
-      const { error } = await db
+      const { data, error } = await db
         .from("benchmark_submissions")
         .update({ status: "approved", reject_reason: null, reviewed_at: now, updated_at: now })
         .eq("id", id)
-        .in("status", ["pending", "rejected"]);
+        .in("status", ["pending", "rejected"])
+        .select("id");
       if (error) return fail(error.message, 500);
+      if (!data || data.length === 0) {
+        return fail("该记录状态已变更（可能已被提交者撤回或已处理），请刷新。", 409);
+      }
       return ok({ message: "已通过。" });
     }
 
@@ -269,7 +273,7 @@ export async function dispatchAdminAction(
       if (!id) return fail("无效的测评记录 ID", 400);
       const reason = typeof payload.reason === "string" ? payload.reason.trim().slice(0, 280) : "";
       const now = new Date().toISOString();
-      const { error } = await db
+      const { data, error } = await db
         .from("benchmark_submissions")
         .update({
           status: "rejected",
@@ -278,8 +282,12 @@ export async function dispatchAdminAction(
           updated_at: now,
         })
         .eq("id", id)
-        .in("status", ["pending", "approved"]);
+        .in("status", ["pending", "approved"])
+        .select("id");
       if (error) return fail(error.message, 500);
+      if (!data || data.length === 0) {
+        return fail("该记录状态已变更（可能已被提交者撤回或已处理），请刷新。", 409);
+      }
       return ok({ message: "已拒绝。" });
     }
 

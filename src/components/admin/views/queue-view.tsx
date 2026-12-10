@@ -119,7 +119,7 @@ function QueueListView() {
     };
   }, [status, page, sourceId, itemType, qParam, reloadTick]);
 
-  const runMutation = async (fn: () => Promise<{ message: string }>) => {
+  const runMutation = async (fn: () => Promise<{ message: string }>, reloadOnError = false) => {
     setBusy(true);
     setActionState(null);
     try {
@@ -128,6 +128,7 @@ function QueueListView() {
       setReloadTick((n) => n + 1);
     } catch (err) {
       setActionState(errorToActionState(err));
+      if (reloadOnError) setReloadTick((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -245,7 +246,7 @@ function QueueListView() {
               variant="solid"
               size="sm"
               disabled={busy || selected.size === 0}
-              onClick={() => void runMutation(() => approveAndDeployQueue([...selected]))}
+              onClick={() => void runMutation(() => approveAndDeployQueue([...selected]), true)}
             >
               通过并发布到线上
             </Button>

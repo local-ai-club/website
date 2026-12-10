@@ -350,10 +350,10 @@ export async function handleCatalogAction(
       ]);
       if (sourceRes.error) return fail(sourceRes.error.message, 500);
       if (!sourceRes.data) return fail("来源不存在", 404);
-      const feedCounts = (countsRes.data as { total?: number; approved?: number } | null) ?? {
-        total: 0,
-        approved: 0,
-      };
+      if (countsRes.error || !countsRes.data || typeof countsRes.data !== "object") {
+        return fail(countsRes.error?.message || "无法读取来源关联动态数量，请重试。", 500);
+      }
+      const feedCounts = countsRes.data as { total?: number; approved?: number };
       return ok({
         source: sourceRes.data,
         topics,
