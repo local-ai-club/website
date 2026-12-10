@@ -45,6 +45,10 @@ describe("community submission schema & edge validator parity", () => {
       { ...validPayload, artifact_id: "x".repeat(161) },
       { ...validPayload, reasoning_mode: "auto" },
       { ...validPayload, note: "x".repeat(281) },
+      { ...validPayload, visibility: null },
+      { ...validPayload, binding_confidence: null },
+      { ...validPayload, bundle_version: "4.0.0" },
+      { ...validPayload, scorer_version: "phase2.v9" },
       (() => {
         const { speed_tps: _omit, ...rest } = validPayload;
         void _omit;
@@ -81,6 +85,7 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
       await admin.query(`
         CREATE ROLE anon NOLOGIN;
         CREATE ROLE authenticated NOLOGIN;
+        CREATE ROLE service_role NOLOGIN;
         CREATE SCHEMA auth;
         CREATE TABLE auth.users (
           id uuid PRIMARY KEY,
@@ -118,7 +123,7 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
         }
       }
 
-      const runAs = async <T>(role: "anon" | "authenticated", uid: string | null, fn: (c: Client) => Promise<T>): Promise<T> => {
+      const runAs = async <T>(role: "anon" | "authenticated" | "service_role", uid: string | null, fn: (c: Client) => Promise<T>): Promise<T> => {
         await admin.query("BEGIN");
         try {
           await admin.query(`SET LOCAL ROLE ${role}`);
@@ -181,10 +186,18 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
           note: "",
         });
 
-      const ing1 = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 3) AS r", [
-        USER_A,
-        makePayload("a".repeat(64), "off", "anonymous"),
-      ]);
+      // Verify service_role can explicitly execute both Edge RPCs (not just DB owner)
+      const svcSync = await runAs("service_role", null, (c) =>
+        c.query("SELECT github_login FROM public.sync_profile_from_github_identity($1)", [USER_A]),
+      );
+      expect(svcSync.rows[0].github_login).toBe("alice");
+
+      const ing1 = await runAs("service_role", null, (c) =>
+        c.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 3) AS r", [
+          USER_A,
+          makePayload("a".repeat(64), "off", "anonymous"),
+        ]),
+      );
       expect(ing1.rows[0].r.outcome).toBe("created");
       expect(ing1.rows[0].r.http_status).toBe(201);
       const id1 = ing1.rows[0].r.submission_id as number;

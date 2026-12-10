@@ -103,9 +103,9 @@ export function parseCommunitySubmission(raw: unknown): ValidSubmission {
   const speedMetric = obj.speed_metric;
   if (speedMetric !== "decode_tps" && speedMetric !== "output_tps") throw new Error("invalid_speed_metric");
 
-  const binding = obj.binding_confidence ?? "catalog_matched";
+  const binding = obj.binding_confidence === undefined ? "catalog_matched" : obj.binding_confidence;
   if (binding !== "catalog_matched" && binding !== "unmatched_local") throw new Error("invalid_binding_confidence");
-  const visibility = obj.visibility ?? "public";
+  const visibility = obj.visibility === undefined ? "public" : obj.visibility;
   if (visibility !== "public" && visibility !== "anonymous") throw new Error("invalid_visibility");
 
   return {

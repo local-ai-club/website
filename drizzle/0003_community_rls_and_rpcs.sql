@@ -163,6 +163,10 @@ BEGIN
     GRANT SELECT, UPDATE ("visibility", "note") ON TABLE "public"."benchmark_submissions" TO authenticated;
   END IF;
 
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    GRANT EXECUTE ON FUNCTION "public"."ingest_benchmark_submission"(uuid, jsonb, integer) TO service_role;
+  END IF;
+
   IF to_regprocedure('auth.uid()') IS NOT NULL THEN
     EXECUTE 'CREATE POLICY "user_profiles_self_select" ON "public"."user_profiles" FOR SELECT TO authenticated USING (auth.uid() = "user_id")';
     EXECUTE 'CREATE POLICY "user_profiles_self_update" ON "public"."user_profiles" FOR UPDATE TO authenticated USING (auth.uid() = "user_id") WITH CHECK (auth.uid() = "user_id")';
@@ -332,6 +336,9 @@ BEGIN
       REVOKE ALL ON FUNCTION "public"."sync_profile_from_github_identity"(uuid) FROM authenticated;
       REVOKE ALL ON FUNCTION "public"."handle_github_identity_upsert"() FROM authenticated;
       GRANT EXECUTE ON FUNCTION "public"."ensure_my_profile"() TO authenticated;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+      GRANT EXECUTE ON FUNCTION "public"."sync_profile_from_github_identity"(uuid) TO service_role;
     END IF;
   END IF;
 END $$;

@@ -20,29 +20,49 @@ export type ReasoningMode = (typeof REASONING_MODES)[number];
 export const SPEED_METRICS = ["decode_tps", "output_tps"] as const;
 export type SpeedMetric = (typeof SPEED_METRICS)[number];
 
-export const communitySubmissionInputSchema = z.object({
-  schema_version: z.literal(COMMUNITY_SUBMISSION_SCHEMA_VERSION),
-  source_manifest_sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  artifact_id: z.string().trim().min(1).max(160),
-  model_source_ref: z.string().trim().max(320).optional().default(""),
-  binding_confidence: z.enum(BINDING_CONFIDENCES).optional().default("catalog_matched"),
-  engine: z.string().trim().min(1).max(64),
-  backend: z.string().trim().min(1).max(64),
-  suite: z.string().trim().min(1).max(64),
-  bundle_version: z.string().trim().min(1).max(32),
-  scorer_version: z.string().trim().min(1).max(32),
-  reasoning_mode: z.enum(REASONING_MODES),
-  speed_metric: z.enum(SPEED_METRICS),
-  speed_tps: z.number().finite().positive().max(100000).nullable(),
-  passed: z.number().int().min(0).max(100000).nullable(),
-  total: z.number().int().min(1).max(100000).nullable(),
-  pass_rate: z.number().finite().min(0).max(1).nullable(),
-  peak_mem_bytes: z.number().int().min(0).nullable(),
-  hardware_label: z.string().trim().min(1).max(160),
-  hardware_class: z.string().trim().min(1).max(120),
-  visibility: z.enum(SUBMISSION_VISIBILITIES).optional().default("public"),
-  note: z.string().trim().max(280).optional().default(""),
-});
+export const SUPPORTED_SUITE_MAJORS: Record<string, string> = {
+  "zh-core": "3",
+  "zh-svg-pelican": "1",
+  "zh-context-speed": "2026",
+  "zh-smoke": "3",
+};
+
+export const SUPPORTED_SCORER_VERSIONS = ["phase2.v3", "phase2.v2", "phase2.v1"] as const;
+
+export const communitySubmissionInputSchema = z
+  .object({
+    schema_version: z.literal(COMMUNITY_SUBMISSION_SCHEMA_VERSION),
+    source_manifest_sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    artifact_id: z.string().trim().min(1).max(160),
+    model_source_ref: z.string().trim().max(320).optional().default(""),
+    binding_confidence: z.enum(BINDING_CONFIDENCES).optional().default("catalog_matched"),
+    engine: z.string().trim().min(1).max(64),
+    backend: z.string().trim().min(1).max(64),
+    suite: z.string().trim().min(1).max(64),
+    bundle_version: z.string().trim().min(1).max(32),
+    scorer_version: z.enum(SUPPORTED_SCORER_VERSIONS),
+    reasoning_mode: z.enum(REASONING_MODES),
+    speed_metric: z.enum(SPEED_METRICS),
+    speed_tps: z.number().finite().min(0.0001).max(100000).nullable(),
+    passed: z.number().int().min(0).max(100000).nullable(),
+    total: z.number().int().min(1).max(100000).nullable(),
+    pass_rate: z.number().finite().min(0).max(1).nullable(),
+    peak_mem_bytes: z.number().int().min(0).nullable(),
+    hardware_label: z.string().trim().min(1).max(160),
+    hardware_class: z.string().trim().min(1).max(120),
+    visibility: z.enum(SUBMISSION_VISIBILITIES).optional().default("public"),
+    note: z.string().trim().max(280).optional().default(""),
+  })
+  .superRefine((val, ctx) => {
+    const wantMajor = SUPPORTED_SUITE_MAJORS[val.suite];
+    if (!wantMajor || val.bundle_version.split(".")[0] !== wantMajor) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["bundle_version"],
+        message: "unsupported_suite_or_bundle_version",
+      });
+    }
+  });
 
 export type CommunitySubmissionInput = z.infer<typeof communitySubmissionInputSchema>;
 

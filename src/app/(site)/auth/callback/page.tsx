@@ -24,8 +24,16 @@ function AuthCallbackInner() {
     let safeNext = "/me";
     try {
       const parsed = new URL(nextRaw, window.location.origin);
-      if (parsed.origin === window.location.origin && parsed.pathname.startsWith("/")) {
-        safeNext = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      const candidate = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      const reparsed = new URL(candidate, window.location.origin);
+      if (
+        parsed.origin === window.location.origin &&
+        reparsed.origin === window.location.origin &&
+        parsed.pathname.startsWith("/") &&
+        !parsed.pathname.startsWith("//") &&
+        !parsed.pathname.includes("\\")
+      ) {
+        safeNext = candidate;
       }
     } catch {
       safeNext = "/me";
