@@ -217,8 +217,13 @@ export function CommunityAggregatesTable({ rows }: { rows: PublicCommunityAggreg
                     <td className="whitespace-nowrap py-3.5 pr-5 text-right font-mono tabular-nums">
                       {row.median_tps !== null ? (
                         <>
-                          <span className="text-sm text-ink">{row.median_tps.toFixed(1)}</span>
-                          <span className="ml-1 text-[11px] text-ink-3">tok/s</span>
+                          <div className="text-sm text-ink">
+                            {row.median_tps.toFixed(1)}
+                            <span className="ml-1 text-[11px] text-ink-3">tok/s</span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-ink-3">
+                            {formatMetricShort(row.speed_metric)}
+                          </div>
                         </>
                       ) : (
                         <span className="text-xs text-ink-3">—</span>
@@ -287,8 +292,13 @@ export function CommunitySubmissionsTable({ rows }: { rows: PublicBenchmarkSubmi
                   <td className="whitespace-nowrap py-3.5 pr-5 text-right font-mono tabular-nums">
                     {row.speed_tps !== null ? (
                       <>
-                        <span className="text-sm text-ink">{row.speed_tps.toFixed(1)}</span>
-                        <span className="ml-1 text-[11px] text-ink-3">tok/s</span>
+                        <div className="text-sm text-ink">
+                          {row.speed_tps.toFixed(1)}
+                          <span className="ml-1 text-[11px] text-ink-3">tok/s</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-ink-3">
+                          {formatMetricShort(row.speed_metric)}
+                        </div>
                       </>
                     ) : (
                       <span className="text-xs text-ink-3">—</span>

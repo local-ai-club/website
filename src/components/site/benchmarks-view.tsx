@@ -24,6 +24,33 @@ interface BenchmarksViewProps {
   officialBenchmarks?: OfficialBenchmarkEntry[];
 }
 
+function normalizeHardwareKey(label: string): string {
+  return (
+    label
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/^-+|-+$/g, "") || "unknown"
+  );
+}
+
+function compareBySortKey(
+  sortBy: SortKey,
+  a: { passRate: number | null; speed: number | null; date: string },
+  b: { passRate: number | null; speed: number | null; date: string },
+): number {
+  if (sortBy === "speed") {
+    const diff = (b.speed ?? -1) - (a.speed ?? -1);
+    if (Math.abs(diff) > 1e-9) return diff;
+  } else if (sortBy === "date") {
+    const diff = b.date.localeCompare(a.date);
+    if (diff !== 0) return diff;
+  }
+  const rateDiff = (b.passRate ?? -1) - (a.passRate ?? -1);
+  if (Math.abs(rateDiff) > 1e-9) return rateDiff;
+  return (b.speed ?? -1) - (a.speed ?? -1);
+}
+
 export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps) {
   const configured = isSupabaseBrowserConfigured();
   const [loading, setLoading] = useState(configured);
@@ -59,22 +86,46 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
     };
   }, [configured]);
 
-  const hardwareOptions = useMemo(() => {
-    const set = new Set<string>();
+  const artifactTitleMap = useMemo(() => {
+    const map = new Map<string, string>();
     for (const row of officialBenchmarks) {
-      if (row.hardware_label) set.add(row.hardware_label);
+      if (row.artifact_id && row.model_title) {
+        map.set(row.artifact_id, row.model_title);
+      }
+    }
+    return map;
+  }, [officialBenchmarks]);
+
+  const hardwareOptions = useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const row of officialBenchmarks) {
+      if (row.hardware_label) {
+        byKey.set(normalizeHardwareKey(row.hardware_label), row.hardware_label);
+      }
     }
     for (const row of submissions) {
-      if (row.hardware_label) set.add(row.hardware_label);
+      if (row.hardware_label) {
+        const k = normalizeHardwareKey(row.hardware_label);
+        if (!byKey.has(k)) byKey.set(k, row.hardware_label);
+      }
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [officialBenchmarks, submissions]);
+    for (const row of aggregates) {
+      if (row.hardware_class && !byKey.has(row.hardware_class)) {
+        byKey.set(row.hardware_class, row.hardware_class);
+      }
+    }
+    return Array.from(byKey.entries())
+      .map(([key, label]) => ({ key, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [officialBenchmarks, submissions, aggregates]);
 
   const filteredOfficial = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matched = officialBenchmarks.filter((row) => {
       if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
-      if (hardwareFilter !== "all" && row.hardware_label !== hardwareFilter) return false;
+      if (hardwareFilter !== "all" && normalizeHardwareKey(row.hardware_label) !== hardwareFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         row.artifact_id.toLowerCase().includes(q) ||
@@ -86,81 +137,111 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
         row.suite.toLowerCase().includes(q)
       );
     });
-    return [...matched].sort((a, b) => {
-      if (sortBy === "speed") {
-        const diff = (b.speed_tps ?? -1) - (a.speed_tps ?? -1);
-        if (Math.abs(diff) > 1e-9) return diff;
-      } else if (sortBy === "date") {
-        const diff = b.measured_at.localeCompare(a.measured_at);
-        if (diff !== 0) return diff;
-      }
-      const rateDiff = (b.pass_rate ?? -1) - (a.pass_rate ?? -1);
-      if (Math.abs(rateDiff) > 1e-9) return rateDiff;
-      return (b.speed_tps ?? -1) - (a.speed_tps ?? -1);
-    });
+    return [...matched].sort((a, b) =>
+      compareBySortKey(
+        sortBy,
+        { passRate: a.pass_rate, speed: a.speed_tps, date: a.measured_at },
+        { passRate: b.pass_rate, speed: b.speed_tps, date: b.measured_at },
+      ),
+    );
   }, [officialBenchmarks, query, reasoningFilter, hardwareFilter, sortBy]);
 
   const filteredAggs = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return aggregates.filter((row) => {
+    const matched = aggregates.filter((row) => {
       if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
+      if (hardwareFilter !== "all" && row.hardware_class !== hardwareFilter) return false;
       if (!q) return true;
+      const title = artifactTitleMap.get(row.artifact_id) ?? "";
       return (
         row.artifact_id.toLowerCase().includes(q) ||
+        title.toLowerCase().includes(q) ||
         row.hardware_class.toLowerCase().includes(q) ||
         row.engine.toLowerCase().includes(q) ||
+        row.backend.toLowerCase().includes(q) ||
         row.suite.toLowerCase().includes(q)
       );
     });
-  }, [aggregates, query, reasoningFilter]);
+    return [...matched].sort((a, b) =>
+      compareBySortKey(
+        sortBy,
+        { passRate: a.median_pass_rate, speed: a.median_tps, date: a.updated_at },
+        { passRate: b.median_pass_rate, speed: b.median_tps, date: b.updated_at },
+      ),
+    );
+  }, [aggregates, artifactTitleMap, query, reasoningFilter, hardwareFilter, sortBy]);
 
   const filteredSubs = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return submissions.filter((row) => {
+    const matched = submissions.filter((row) => {
       if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
-      if (hardwareFilter !== "all" && row.hardware_label !== hardwareFilter) return false;
+      if (hardwareFilter !== "all" && normalizeHardwareKey(row.hardware_label) !== hardwareFilter) {
+        return false;
+      }
       if (!q) return true;
+      const title = artifactTitleMap.get(row.artifact_id) ?? "";
       return (
         row.artifact_id.toLowerCase().includes(q) ||
+        title.toLowerCase().includes(q) ||
         row.hardware_label.toLowerCase().includes(q) ||
         row.engine.toLowerCase().includes(q) ||
+        row.backend.toLowerCase().includes(q) ||
         (row.submitter_login ?? "").toLowerCase().includes(q)
       );
     });
-  }, [submissions, query, reasoningFilter, hardwareFilter]);
-
-  const summary = useMemo(() => {
-    const models = new Set<string>();
-    let bestPass: { rate: number; label: string } | null = null;
-    let bestSpeed: { tps: number; label: string } | null = null;
-    for (const row of filteredOfficial) {
-      models.add(row.model_title || row.artifact_id);
-      if (row.pass_rate !== null && (!bestPass || row.pass_rate > bestPass.rate)) {
-        bestPass = { rate: row.pass_rate, label: row.model_title };
-      }
-      if (row.speed_tps !== null && (!bestSpeed || row.speed_tps > bestSpeed.tps)) {
-        bestSpeed = { tps: row.speed_tps, label: row.model_title };
-      }
-    }
-    for (const row of filteredSubs) {
-      models.add(row.artifact_id);
-      if (row.pass_rate !== null && (!bestPass || row.pass_rate > bestPass.rate)) {
-        bestPass = { rate: row.pass_rate, label: row.artifact_id };
-      }
-      if (row.speed_tps !== null && (!bestSpeed || row.speed_tps > bestSpeed.tps)) {
-        bestSpeed = { tps: row.speed_tps, label: row.artifact_id };
-      }
-    }
-    return {
-      totalRuns: filteredOfficial.length + filteredSubs.length,
-      modelCount: models.size,
-      bestPass,
-      bestSpeed,
-    };
-  }, [filteredOfficial, filteredSubs]);
+    return [...matched].sort((a, b) =>
+      compareBySortKey(
+        sortBy,
+        { passRate: a.pass_rate, speed: a.speed_tps, date: a.verified_at || a.created_at },
+        { passRate: b.pass_rate, speed: b.speed_tps, date: b.verified_at || b.created_at },
+      ),
+    );
+  }, [submissions, artifactTitleMap, query, reasoningFilter, hardwareFilter, sortBy]);
 
   const showOfficial = sourceFilter === "all" || sourceFilter === "official";
   const showCommunity = sourceFilter === "all" || sourceFilter === "community";
+
+  const summary = useMemo(() => {
+    const models = new Set<string>();
+    const visibleHw = new Set<string>();
+    let bestPass: { rate: number; label: string } | null = null;
+    let bestSpeed: { tps: number; label: string } | null = null;
+    const officialVisible = showOfficial ? filteredOfficial : [];
+    const communityVisible = showCommunity ? filteredSubs : [];
+
+    for (const row of officialVisible) {
+      const modelKey = row.model_title || row.artifact_id;
+      models.add(modelKey);
+      if (row.hardware_label) visibleHw.add(normalizeHardwareKey(row.hardware_label));
+      if (row.pass_rate !== null && (!bestPass || row.pass_rate > bestPass.rate)) {
+        bestPass = { rate: row.pass_rate, label: modelKey };
+      }
+      if (row.speed_tps !== null && (!bestSpeed || row.speed_tps > bestSpeed.tps)) {
+        bestSpeed = { tps: row.speed_tps, label: modelKey };
+      }
+    }
+    for (const row of communityVisible) {
+      const modelKey = artifactTitleMap.get(row.artifact_id) ?? row.artifact_id;
+      models.add(modelKey);
+      if (row.hardware_label) visibleHw.add(normalizeHardwareKey(row.hardware_label));
+      if (row.pass_rate !== null && (!bestPass || row.pass_rate > bestPass.rate)) {
+        bestPass = { rate: row.pass_rate, label: modelKey };
+      }
+      if (row.speed_tps !== null && (!bestSpeed || row.speed_tps > bestSpeed.tps)) {
+        bestSpeed = { tps: row.speed_tps, label: modelKey };
+      }
+    }
+    return {
+      officialCount: officialVisible.length,
+      communityCount: communityVisible.length,
+      totalRuns: officialVisible.length + communityVisible.length,
+      modelCount: models.size,
+      hardwareCount: visibleHw.size,
+      bestPass,
+      bestSpeed,
+    };
+  }, [showOfficial, showCommunity, filteredOfficial, filteredSubs, artifactTitleMap]);
+
   const hasFilters =
     query.trim() !== "" ||
     sourceFilter !== "all" ||
@@ -174,14 +255,14 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
           <dt className="font-mono text-[11px] tracking-[0.12em] text-ink-3">收录实测</dt>
           <dd className="mt-1.5 font-mono text-2xl tabular-nums text-ink">{summary.totalRuns}</dd>
           <p className="mt-1 font-mono text-[11px] text-ink-3">
-            官方 {filteredOfficial.length} · 社区 {filteredSubs.length}
+            官方 {summary.officialCount} · 社区 {summary.communityCount}
           </p>
         </div>
         <div className="border-l border-rule py-4 pl-4 sm:border-l-0 sm:px-5">
           <dt className="font-mono text-[11px] tracking-[0.12em] text-ink-3">覆盖模型</dt>
           <dd className="mt-1.5 font-mono text-2xl tabular-nums text-ink">{summary.modelCount}</dd>
           <p className="mt-1 font-mono text-[11px] text-ink-3">
-            {hardwareOptions.length} 种硬件环境
+            {summary.hardwareCount} 种硬件环境
           </p>
         </div>
         <div className="border-t border-rule py-4 pr-4 sm:border-t-0 sm:px-5">
@@ -236,8 +317,8 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
             >
               <option value="all">全部硬件 ({hardwareOptions.length})</option>
               {hardwareOptions.map((hw) => (
-                <option key={hw} value={hw}>
-                  {hw}
+                <option key={hw.key} value={hw.key}>
+                  {hw.label}
                 </option>
               ))}
             </select>
@@ -265,6 +346,7 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
                 <button
                   key={val}
                   type="button"
+                  aria-pressed={sourceFilter === val}
                   onClick={() => setSourceFilter(val)}
                   className={
                     sourceFilter === val
@@ -291,6 +373,7 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
                 <button
                   key={mode}
                   type="button"
+                  aria-pressed={reasoningFilter === mode}
                   onClick={() => setReasoningFilter(mode)}
                   className={
                     reasoningFilter === mode
@@ -320,6 +403,7 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
               <button
                 key={key}
                 type="button"
+                aria-pressed={sortBy === key}
                 onClick={() => setSortBy(key)}
                 className={
                   sortBy === key
