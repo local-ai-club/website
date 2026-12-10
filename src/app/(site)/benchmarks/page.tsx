@@ -1,24 +1,33 @@
 import type { Metadata } from "next";
 
 import { BenchmarksView } from "@/components/site/benchmarks-view";
+import { fetchOfficialBenchmarks } from "@/modules/community/official-catalog";
 
 export const metadata: Metadata = {
-  title: "社区实测榜单",
-  description: "基于 InferYard 社区成员提交的本地大模型真实硬件推理速度与题集通过率实测汇总。",
+  title: "实测榜单",
+  description:
+    "汇总 InferYard 官方基线实测与社区成员提交的本地大模型真实硬件推理速度与题集通过率。",
 };
 
-export default function BenchmarksPage() {
+export default async function BenchmarksPage() {
+  const officialBenchmarks = await fetchOfficialBenchmarks();
+
   return (
     <section className="page-container py-10 lg:py-14">
-      <header className="mb-8 border-b border-rule-strong pb-5">
-        <h1 className="text-2xl font-normal tracking-[-0.02em] text-ink lg:text-3xl">
-          本地 AI 社区实测榜单
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm text-ink-2">
-          按模型制品、硬件档位、推理引擎、后端与推理模式独立分桶汇总，避免不同生成预算混算。
-        </p>
+      <header className="mb-8 flex flex-col gap-3 border-b border-rule-strong pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-[28px] font-normal leading-[1.2] tracking-[-0.02em] text-ink sm:text-[36px] text-balance">
+            本地 AI 实测榜单
+          </h1>
+          <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-ink-2 text-pretty">
+            汇总 InferYard 官方目录基线实测与社区成员提交的实测记录，按模型制品、硬件、引擎与推理模式分桶比较。
+          </p>
+        </div>
+        <span className="shrink-0 font-mono text-xs tracking-[0.08em] text-ink-3">
+          R2 目录基线 · SUPABASE 社区实测
+        </span>
       </header>
-      <BenchmarksView />
+      <BenchmarksView officialBenchmarks={officialBenchmarks} />
     </section>
   );
 }
