@@ -15,6 +15,20 @@
       "when": 1796284563735,
       "tag": "0001_harden_rls_constraints_and_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796874341237,
+      "tag": "0002_community_benchmarks",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796875500000,
+      "tag": "0003_community_rls_and_rpcs",
+      "breakpoints": true
     }
   ]
 }

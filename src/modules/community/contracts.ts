@@ -1,0 +1,170 @@
+import { z } from "zod";
+
+export const COMMUNITY_SUBMISSION_SCHEMA_VERSION = "community-submission.v1" as const;
+
+export const USER_TRUST_LEVELS = ["standard", "trusted", "blocked"] as const;
+export type UserTrustLevel = (typeof USER_TRUST_LEVELS)[number];
+
+export const SUBMISSION_VISIBILITIES = ["public", "anonymous"] as const;
+export type SubmissionVisibility = (typeof SUBMISSION_VISIBILITIES)[number];
+
+export const SUBMISSION_STATUSES = ["pending", "approved", "rejected", "withdrawn"] as const;
+export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
+
+export const BINDING_CONFIDENCES = ["catalog_matched", "unmatched_local"] as const;
+export type BindingConfidence = (typeof BINDING_CONFIDENCES)[number];
+
+export const REASONING_MODES = ["off", "on"] as const;
+export type ReasoningMode = (typeof REASONING_MODES)[number];
+
+export const SPEED_METRICS = ["decode_tps", "output_tps"] as const;
+export type SpeedMetric = (typeof SPEED_METRICS)[number];
+
+export const SUPPORTED_SUITE_MAJORS: Record<string, string> = {
+  "zh-core": "3",
+  "zh-svg-pelican": "1",
+  "zh-context-speed": "2026",
+  "zh-smoke": "3",
+};
+
+export const SUPPORTED_SCORER_VERSIONS = ["phase2.v3", "phase2.v2", "phase2.v1"] as const;
+
+export const communitySubmissionInputSchema = z
+  .object({
+    schema_version: z.literal(COMMUNITY_SUBMISSION_SCHEMA_VERSION),
+    source_manifest_sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    artifact_id: z.string().trim().min(1).max(160),
+    model_source_ref: z.string().trim().max(320).optional().default(""),
+    binding_confidence: z.enum(BINDING_CONFIDENCES).optional().default("catalog_matched"),
+    engine: z.string().trim().min(1).max(64),
+    backend: z.string().trim().min(1).max(64),
+    suite: z.string().trim().min(1).max(64),
+    bundle_version: z.string().trim().min(1).max(32),
+    scorer_version: z.string().trim().pipe(z.enum(SUPPORTED_SCORER_VERSIONS)),
+    reasoning_mode: z.enum(REASONING_MODES),
+    speed_metric: z.enum(SPEED_METRICS),
+    speed_tps: z.number().finite().min(0.0001).max(100000).nullable(),
+    passed: z.number().int().min(0).max(100000).nullable(),
+    total: z.number().int().min(1).max(100000).nullable(),
+    pass_rate: z.number().finite().min(0).max(1).nullable(),
+    peak_mem_bytes: z.number().int().min(0).nullable(),
+    hardware_label: z.string().trim().min(1).max(160),
+    hardware_class: z.string().trim().min(1).max(120),
+    visibility: z.enum(SUBMISSION_VISIBILITIES).optional().default("public"),
+    note: z.string().trim().max(280).optional().default(""),
+  })
+  .superRefine((val, ctx) => {
+    const wantMajor = SUPPORTED_SUITE_MAJORS[val.suite];
+    if (!wantMajor || val.bundle_version.split(".")[0] !== wantMajor) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["bundle_version"],
+        message: "unsupported_suite_or_bundle_version",
+      });
+    }
+  });
+
+export type CommunitySubmissionInput = z.infer<typeof communitySubmissionInputSchema>;
+
+export interface UserProfileRecord {
+  id: number;
+  user_id: string;
+  github_id: string;
+  github_login: string;
+  display_name: string;
+  avatar_url: string;
+  bio: string;
+  trust_level: UserTrustLevel;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PublicUserProfile {
+  github_login: string;
+  display_name: string;
+  avatar_url: string;
+  bio: string;
+  created_at: string;
+}
+
+export interface MyBenchmarkSubmission {
+  id: number;
+  artifact_id: string;
+  engine: string;
+  backend: string;
+  suite: string;
+  bundle_version: string;
+  scorer_version: string;
+  reasoning_mode: ReasoningMode;
+  speed_metric: SpeedMetric;
+  speed_tps: number | null;
+  passed: number | null;
+  total: number | null;
+  pass_rate: number | null;
+  peak_mem_bytes: number | null;
+  hardware_label: string;
+  hardware_class: string;
+  binding_confidence: BindingConfidence;
+  visibility: SubmissionVisibility;
+  note: string;
+  note_updated_at: string | null;
+  status: SubmissionStatus;
+  reject_reason: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface PublicBenchmarkSubmission {
+  id: number;
+  artifact_id: string;
+  engine: string;
+  backend: string;
+  suite: string;
+  bundle_version: string;
+  scorer_version: string;
+  reasoning_mode: ReasoningMode;
+  speed_metric: SpeedMetric;
+  speed_tps: number | null;
+  passed: number | null;
+  total: number | null;
+  pass_rate: number | null;
+  peak_mem_bytes: number | null;
+  hardware_label: string;
+  hardware_class: string;
+  visibility: SubmissionVisibility;
+  submitter_login: string | null;
+  submitter_avatar_url: string | null;
+  verified_at: string;
+  created_at: string;
+}
+
+export interface PublicCommunityAggregate {
+  artifact_id: string;
+  hardware_class: string;
+  engine: string;
+  backend: string;
+  suite: string;
+  bundle_version: string;
+  scorer_version: string;
+  reasoning_mode: ReasoningMode;
+  speed_metric: SpeedMetric;
+  median_tps: number | null;
+  p25_tps: number | null;
+  p75_tps: number | null;
+  median_pass_rate: number | null;
+  sample_count: number;
+  contributor_count: number;
+  updated_at: string;
+}
+
+export const SUBMISSION_STATUS_LABEL: Record<SubmissionStatus, string> = {
+  pending: "待核实",
+  approved: "已收录",
+  rejected: "未通过",
+  withdrawn: "已撤回",
+};
+
+export const SUBMISSION_VISIBILITY_LABEL: Record<SubmissionVisibility, string> = {
+  public: "公开署名",
+  anonymous: "匿名上榜",
+};
