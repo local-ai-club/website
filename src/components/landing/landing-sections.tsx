@@ -5,27 +5,25 @@ import {
   type PartialFilterSettings,
 } from "@/components/landing/hardware-effect-plate";
 import { asRoute } from "@/lib/routes";
-import {
-  HARDWARE_SPECIMENS,
-  MEMORY_PRINCIPLES,
-  type HardwareSpecimenId,
-} from "@/modules/landing/data";
+import { HARDWARE_SPECIMENS, MEMORY_PRINCIPLES } from "@/modules/landing/data";
 
-const PLATE_PRESETS: Record<
-  HardwareSpecimenId,
-  { light: PartialFilterSettings; dark: PartialFilterSettings }
-> = {
-  "unified-desktop": {
-    light: { mask: 26, strength: 60, size: 13, spacing: 0, inkTone: "shadows" },
-    dark: { mask: 34, strength: 62, size: 13, spacing: 0, inkTone: "shadows" },
+const PLATE_SETTINGS: {
+  light: PartialFilterSettings;
+  dark: PartialFilterSettings;
+} = {
+  light: {
+    mask: 22,
+    strength: 32,
+    size: 0,
+    spacing: 0,
+    palette: "original",
   },
-  workstation: {
-    light: { mask: 24, strength: 58, size: 13, spacing: 0, inkTone: "shadows" },
-    dark: { mask: 34, strength: 60, size: 13, spacing: 0, inkTone: "shadows" },
-  },
-  "discrete-gpu": {
-    light: { mask: 14, strength: 62, size: 13, spacing: 0, inkTone: "highlights" },
-    dark: { mask: 32, strength: 66, size: 13, spacing: 0, inkTone: "highlights" },
+  dark: {
+    mask: 30,
+    strength: 34,
+    size: 0,
+    spacing: 0,
+    palette: "original",
   },
 };
 
@@ -80,8 +78,8 @@ export function HardwareFeatureStack() {
                 objectPosition={item.imagePosition}
                 label={item.name}
                 eager={index === 0}
-                lightSettings={PLATE_PRESETS[item.id].light}
-                darkSettings={PLATE_PRESETS[item.id].dark}
+                lightSettings={PLATE_SETTINGS.light}
+                darkSettings={PLATE_SETTINGS.dark}
                 phaseOffset={index * 2.15}
               />
 

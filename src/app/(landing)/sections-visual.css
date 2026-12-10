@@ -147,6 +147,7 @@
   width: 100%;
   height: 100%;
   border-radius: inherit;
+  background: inherit;
   cursor: crosshair;
 }
 
@@ -155,6 +156,29 @@
   height: 100%;
   display: block;
   object-fit: cover;
+}
+
+.v-hw-foreground {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.v-hw-foreground--dither {
+  opacity: 0.7;
+}
+
+.v-hw-inspect {
+  --inspect-mask: radial-gradient(
+    circle 120px at var(--inspect-x, 50%) var(--inspect-y, 50%),
+    var(--color-ink) 0%,
+    color-mix(in srgb, var(--color-ink) 90%, transparent) 45%,
+    transparent 100%
+  );
+  opacity: var(--inspect-opacity, 0);
+  -webkit-mask-image: var(--inspect-mask);
+  mask-image: var(--inspect-mask);
+  transition: opacity var(--dur-micro) var(--ease-out);
 }
 
 .v-hw-body {
@@ -215,7 +239,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .v-text-link,
-  .v-stack-index__link {
+  .v-stack-index__link,
+  .v-hw-inspect {
     transition-duration: 0.01ms !important;
   }
 }
