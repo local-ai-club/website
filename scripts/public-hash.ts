@@ -42,6 +42,7 @@ async function main() {
     const lines = [
       `hash=${fingerprint.hash}`,
       `changed=${changed ? "true" : "false"}`,
+      `official_catalog_sha256=${fingerprint.officialCatalogSha256 ?? ""}`,
       `tools=${fingerprint.counts.tools}`,
       `topics=${fingerprint.counts.topics}`,
       `posts=${fingerprint.counts.posts}`,
@@ -54,6 +55,7 @@ async function main() {
     console.log(
       JSON.stringify({
         hash: fingerprint.hash,
+        officialCatalogSha256: fingerprint.officialCatalogSha256,
         remoteHash,
         changed,
         counts: fingerprint.counts,
@@ -63,6 +65,7 @@ async function main() {
   }
 
   console.log(`公开内容指纹：${fingerprint.hash}`);
+  console.log(`官方目录指纹：${fingerprint.officialCatalogSha256 ?? "未获取到"}`);
   console.log(
     `公开条目：${fingerprint.counts.tools} 个工具、${fingerprint.counts.topics} 篇专题、${fingerprint.counts.posts} 篇博客、${fingerprint.counts.feedItems} 条动态`,
   );
