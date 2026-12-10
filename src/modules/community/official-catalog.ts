@@ -1,3 +1,18 @@
+import {
+  extractModelSources,
+  type ModelHostLink,
+} from "@/modules/community/catalog-sources";
+
+export {
+  buildModelHomepageUrl,
+  hasModelPlatform,
+  matchesArtifactSearch,
+  resolveArtifactAuthors,
+  type ArtifactAuthorDisplay,
+  type ModelHostLink,
+  type ModelHostPlatform,
+} from "@/modules/community/catalog-sources";
+
 export const DEFAULT_CATALOG_BUNDLE_URL =
   "https://updates.guoxudong.io/catalog/v1/catalog.bundle.json";
 export const DEFAULT_CATALOG_META_URL =
@@ -13,6 +28,9 @@ export interface OfficialCatalogData {
 export interface CatalogArtifactMeta {
   title: string;
   quantization: string;
+  model_publisher: string;
+  artifact_publisher: string;
+  sources: ModelHostLink[];
 }
 
 export interface OfficialBenchmarkEntry {
@@ -20,6 +38,9 @@ export interface OfficialBenchmarkEntry {
   artifact_id: string;
   model_title: string;
   quantization: string;
+  model_publisher: string;
+  artifact_publisher: string;
+  sources: ModelHostLink[];
   hardware_label: string;
   engine: string;
   backend: string;
@@ -39,10 +60,13 @@ export interface OfficialBenchmarkEntry {
 interface RawArtifact {
   id?: unknown;
   quantization?: unknown;
+  publisher?: unknown;
+  sources?: unknown;
 }
 
 interface RawModel {
   title?: unknown;
+  publisher?: unknown;
   artifacts?: unknown;
 }
 
@@ -71,24 +95,33 @@ function asNonEmptyString(value: unknown, fallback = ""): string {
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
 function indexArtifacts(catalogObj: unknown): Map<string, CatalogArtifactMeta> {
   const meta = new Map<string, CatalogArtifactMeta>();
-  if (!catalogObj || typeof catalogObj !== "object") return meta;
-  const models = (catalogObj as { models?: unknown }).models;
-  if (!Array.isArray(models)) return meta;
-  for (const rawModel of models) {
-    if (!rawModel || typeof rawModel !== "object") continue;
-    const model = rawModel as RawModel;
+  const catalog = asRecord(catalogObj);
+  if (!catalog || !Array.isArray(catalog.models)) return meta;
+  for (const rawModel of catalog.models) {
+    const model = asRecord(rawModel) as RawModel | null;
+    if (!model) continue;
     const title = asNonEmptyString(model.title);
+    const modelPublisher = asNonEmptyString(model.publisher);
     if (!Array.isArray(model.artifacts)) continue;
     for (const rawArt of model.artifacts) {
-      if (!rawArt || typeof rawArt !== "object") continue;
-      const art = rawArt as RawArtifact;
+      const art = asRecord(rawArt) as RawArtifact | null;
+      if (!art) continue;
       const id = asNonEmptyString(art.id);
       if (!id) continue;
       meta.set(id, {
         title: title || id,
         quantization: asNonEmptyString(art.quantization),
+        model_publisher: modelPublisher,
+        artifact_publisher: asNonEmptyString(art.publisher),
+        sources: extractModelSources(art.sources),
       });
     }
   }
@@ -96,25 +129,31 @@ function indexArtifacts(catalogObj: unknown): Map<string, CatalogArtifactMeta> {
 }
 
 export function parseOfficialCatalogMeta(raw: unknown): Record<string, CatalogArtifactMeta> {
-  if (!raw || typeof raw !== "object") return {};
-  const doc = raw as { catalog?: unknown };
+  const doc = asRecord(raw);
+  if (!doc) return {};
   return Object.fromEntries(indexArtifacts(doc.catalog));
 }
 
 export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry[] {
-  if (!raw || typeof raw !== "object") return [];
-  const doc = raw as { catalog?: unknown; evidence?: unknown };
+  const doc = asRecord(raw);
+  if (!doc) return [];
   const artifactMeta = indexArtifacts(doc.catalog);
-  const evidence = doc.evidence;
-  if (!evidence || typeof evidence !== "object") return [];
+  const evidence = asRecord(doc.evidence);
+  if (!evidence) return [];
 
   const rows: OfficialBenchmarkEntry[] = [];
-  for (const [artifactId, rawList] of Object.entries(evidence as Record<string, unknown>)) {
+  for (const [artifactId, rawList] of Object.entries(evidence)) {
     if (!Array.isArray(rawList)) continue;
-    const info = artifactMeta.get(artifactId) ?? { title: artifactId, quantization: "" };
+    const info = artifactMeta.get(artifactId) ?? {
+      title: artifactId,
+      quantization: "",
+      model_publisher: "",
+      artifact_publisher: "",
+      sources: [],
+    };
     rawList.forEach((rawItem, idx) => {
-      if (!rawItem || typeof rawItem !== "object") return;
-      const item = rawItem as RawEvidenceEntry;
+      const item = asRecord(rawItem) as RawEvidenceEntry | null;
+      if (!item) return;
       const backends = Array.isArray(item.backends)
         ? item.backends.filter((b): b is string => typeof b === "string" && b.trim().length > 0)
         : [];
@@ -136,6 +175,9 @@ export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry
         artifact_id: artifactId,
         model_title: info.title,
         quantization: info.quantization,
+        model_publisher: info.model_publisher,
+        artifact_publisher: info.artifact_publisher,
+        sources: info.sources,
         hardware_label: asNonEmptyString(item.hardware_label, "Unknown Hardware"),
         engine,
         backend,
@@ -185,8 +227,7 @@ export async function fetchOfficialCatalogSha256(options?: {
   metaUrl?: string | null;
   fetchImpl?: typeof fetch;
 }): Promise<string | null> {
-  const url =
-    options && "metaUrl" in options ? options.metaUrl : resolveCatalogMetaUrl();
+  const url = options && "metaUrl" in options ? options.metaUrl : resolveCatalogMetaUrl();
   if (!url) return null;
   const fetchFn = options?.fetchImpl ?? fetch;
   const controller = new AbortController();
