@@ -13,7 +13,6 @@ const STAGE_DIR = path.join(ROOT, ".static-stage");
 const OUT_DIR = path.join(ROOT, "out");
 
 const EXCLUDED_STAGE_PATHS = [
-  "src/app/admin",
   "src/app/api",
   "src/app/feed.xml",
   "src/app/blog/feed.xml",
@@ -22,8 +21,7 @@ const EXCLUDED_STAGE_PATHS = [
   "src/proxy.ts",
   "src/instrumentation.ts",
   "src/instrumentation-node.ts",
-  "src/components/admin",
-  "src/modules/admin",
+  "src/modules/admin/queries.ts",
   "src/modules/admin-auth",
 ];
 

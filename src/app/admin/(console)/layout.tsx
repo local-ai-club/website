@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { AdminHeader } from "@/components/admin/admin-header";
+import { AdminGate } from "@/components/admin/admin-gate";
 
 export const metadata: Metadata = {
   title: { default: "管理后台", template: "%s · 管理后台" },
@@ -8,10 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
-  return (
-    <>
-      <AdminHeader />
-      <main className="page-container w-full flex-1 py-8 lg:py-10">{children}</main>
-    </>
-  );
+  return <AdminGate>{children}</AdminGate>;
 }

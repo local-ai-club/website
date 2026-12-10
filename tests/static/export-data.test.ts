@@ -87,9 +87,11 @@ describe("static SEO & headers renderers", () => {
     expect(headers).toContain("X-Frame-Options: DENY");
     expect(headers).toContain("X-Content-Type-Options: nosniff");
     expect(headers).toContain("/blog/feed.xml");
-    expect(headers).not.toContain("X-Robots-Tag:");
+    const globalSection = headers.split("\n\n")[0] ?? "";
+    expect(globalSection).not.toContain("X-Robots-Tag:");
+    expect(headers).toContain("/admin\n  Cache-Control: no-store, max-age=0\n  X-Robots-Tag: noindex, nofollow");
 
     const previewHeaders = renderCloudflareHeaders(true);
-    expect(previewHeaders).toContain("X-Robots-Tag: noindex, nofollow");
+    expect(previewHeaders.split("\n\n")[0] ?? "").toContain("X-Robots-Tag: noindex, nofollow");
   });
 });

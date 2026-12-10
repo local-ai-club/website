@@ -1,0 +1,404 @@
+import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
+
+import { handleCatalogAction, type HandlerResponse } from "./handlers-catalog.ts";
+import {
+  FEED_ITEM_STATUSES,
+  FEED_ITEM_TYPES,
+  SUBMISSION_STATUSES,
+  USER_TRUST_LEVELS,
+  canonicalizeUrl,
+  sha1Hex,
+  toSearchField,
+  validateFeedItemEdit,
+} from "./helpers.ts";
+import { isWorkflowDispatchConfigured, triggerGitHubWorkflow } from "./workflows.ts";
+
+export interface VerifiedAdmin {
+  userId: string;
+  githubId: string;
+  githubLogin: string;
+  displayName: string;
+  avatarUrl: string;
+}
+
+const MAX_BULK_IDS = 200;
+
+const ok = (body: Record<string, unknown>, status = 200): HandlerResponse => ({ status, body });
+const fail = (error: string, status = 400, extra?: Record<string, unknown>): HandlerResponse => ({
+  status,
+  body: { error, ...(extra ?? {}) },
+});
+
+function parsePosInt(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+function parseIdList(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const out: number[] = [];
+  for (const item of value) {
+    const id = parsePosInt(item);
+    if (id !== null) out.push(id);
+    if (out.length >= MAX_BULK_IDS) break;
+  }
+  return [...new Set(out)];
+}
+
+function readWorkflowEnv() {
+  return {
+    GITHUB_DEPLOY_TOKEN: Deno.env.get("GITHUB_DEPLOY_TOKEN") ?? undefined,
+    GITHUB_DEPLOY_REPO: Deno.env.get("GITHUB_DEPLOY_REPO") ?? undefined,
+    GITHUB_DEPLOY_WORKFLOW: Deno.env.get("GITHUB_DEPLOY_WORKFLOW") ?? undefined,
+    GITHUB_INGEST_WORKFLOW: Deno.env.get("GITHUB_INGEST_WORKFLOW") ?? undefined,
+    GITHUB_DEPLOY_REF: Deno.env.get("GITHUB_DEPLOY_REF") ?? undefined,
+  };
+}
+
+async function applyFeedStatus(db: SupabaseClient, ids: number[], status: string): Promise<string | null> {
+  const now = new Date().toISOString();
+  const { error } = await db
+    .from("feed_items")
+    .update({
+      status,
+      decided_at: status === "pending" ? null : now,
+      approved_at: status === "approved" ? now : null,
+      updated_at: now,
+    })
+    .in("id", ids);
+  return error ? error.message : null;
+}
+
+export async function dispatchAdminAction(
+  db: SupabaseClient,
+  admin: VerifiedAdmin,
+  action: string,
+  payload: Record<string, unknown>,
+): Promise<HandlerResponse> {
+  const workflowEnv = readWorkflowEnv();
+  const workflowConfigured = isWorkflowDispatchConfigured(workflowEnv);
+
+  if (action === "me") {
+    return ok({ admin, workflowConfigured });
+  }
+
+  const catalogResult = await handleCatalogAction(db, action, payload);
+  if (catalogResult !== null) return catalogResult;
+
+  switch (action) {
+    case "dashboard.get": {
+      const [queueCountsRes, pendingRes, benchmarkCountsRes, runsRes] = await Promise.all([
+        db.rpc("admin_queue_counts"),
+        db.rpc("admin_list_queue_items", { p_status: "pending", p_page: 1, p_page_size: 8 }),
+        db.rpc("admin_benchmark_counts"),
+        db.from("ingest_runs").select("*").order("id", { ascending: false }).limit(1),
+      ]);
+      if (queueCountsRes.error) return fail(queueCountsRes.error.message, 500);
+      if (pendingRes.error) return fail(pendingRes.error.message, 500);
+      if (benchmarkCountsRes.error) return fail(benchmarkCountsRes.error.message, 500);
+      if (runsRes.error) return fail(runsRes.error.message, 500);
+
+      const pendingData = (pendingRes.data as { items?: unknown[]; total?: number } | null) ?? {};
+      return ok({
+        queueCounts: queueCountsRes.data ?? { pending: 0, approved: 0, rejected: 0, archived: 0 },
+        benchmarkCounts: benchmarkCountsRes.data ?? { pending: 0, approved: 0, rejected: 0, withdrawn: 0 },
+        pendingPreview: Array.isArray(pendingData.items) ? pendingData.items : [],
+        latestRun: runsRes.data?.[0] ?? null,
+        workflowConfigured,
+      });
+    }
+
+    case "queue.list": {
+      const rawStatus = typeof payload.status === "string" ? payload.status : "pending";
+      const status = FEED_ITEM_STATUSES.has(rawStatus) ? rawStatus : "pending";
+      const page = Math.max(1, parsePosInt(payload.page) ?? 1);
+      const sourceId = parsePosInt(payload.sourceId);
+      const rawType = typeof payload.itemType === "string" ? payload.itemType : "";
+      const itemType = FEED_ITEM_TYPES.has(rawType) ? rawType : null;
+      const q = typeof payload.q === "string" && payload.q.trim() ? payload.q.trim() : null;
+
+      const [listRes, countsRes, sourcesRes] = await Promise.all([
+        db.rpc("admin_list_queue_items", {
+          p_status: status,
+          p_page: page,
+          p_page_size: 20,
+          p_source_id: sourceId,
+          p_item_type: itemType,
+          p_q: q,
+        }),
+        db.rpc("admin_queue_counts"),
+        db.from("sources").select("id, name").order("id", { ascending: true }),
+      ]);
+      if (listRes.error) return fail(listRes.error.message, 500);
+      if (countsRes.error) return fail(countsRes.error.message, 500);
+      if (sourcesRes.error) return fail(sourcesRes.error.message, 500);
+
+      const listData = (listRes.data as { items?: unknown[]; total?: number } | null) ?? {};
+      return ok({
+        items: Array.isArray(listData.items) ? listData.items : [],
+        total: Number(listData.total ?? 0),
+        page,
+        pageSize: 20,
+        counts: countsRes.data ?? { pending: 0, approved: 0, rejected: 0, archived: 0 },
+        sources: sourcesRes.data ?? [],
+        workflowConfigured,
+      });
+    }
+
+    case "queue.get": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的条目 ID", 400);
+      const [itemRes, topicsRes] = await Promise.all([
+        db.rpc("admin_get_queue_item", { p_id: id }),
+        db.from("topics").select("slug, name").order("sort_order", { ascending: true }).order("id", { ascending: true }),
+      ]);
+      if (itemRes.error) return fail(itemRes.error.message, 500);
+      if (!itemRes.data) return fail("条目不存在", 404);
+      if (topicsRes.error) return fail(topicsRes.error.message, 500);
+      return ok({ item: itemRes.data, topics: topicsRes.data ?? [] });
+    }
+
+    case "queue.setStatus": {
+      const ids = parseIdList(payload.ids);
+      const status = typeof payload.status === "string" ? payload.status : "";
+      if (ids.length === 0) return fail("请先选择要操作的条目。", 400);
+      if (!FEED_ITEM_STATUSES.has(status)) return fail("状态不合法。", 400);
+
+      const err = await applyFeedStatus(db, ids, status);
+      if (err) return fail(err, 500);
+      const verb = status === "approved" ? "通过" : status === "rejected" ? "拒绝" : status === "archived" ? "归档" : "更新";
+      return ok({ message: `已${verb} ${ids.length} 条。` });
+    }
+
+    case "queue.approveAndDeploy": {
+      const ids = parseIdList(payload.ids);
+      if (ids.length === 0) return fail("请先勾选要通过并发布的条目。", 400);
+      const err = await applyFeedStatus(db, ids, "approved");
+      if (err) return fail(err, 500);
+
+      const deploy = await triggerGitHubWorkflow("deploy", workflowEnv);
+      if (!deploy.ok) {
+        return fail(`已通过 ${ids.length} 条，但触发线上发布失败：${deploy.message}`, 502);
+      }
+      return ok({ message: `已通过 ${ids.length} 条。${deploy.message}` });
+    }
+
+    case "queue.update": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的条目 ID", 400);
+      const parsed = validateFeedItemEdit(payload.data);
+      if (!parsed.ok) return fail(parsed.error, 400, { fieldErrors: parsed.fieldErrors });
+      const input = parsed.data;
+
+      const { data: current, error: readErr } = await db
+        .from("feed_items")
+        .select("title, excerpt")
+        .eq("id", id)
+        .maybeSingle();
+      if (readErr) return fail(readErr.message, 500);
+      if (!current) return fail("这条内容不存在。", 404);
+
+      const canonicalUrl = canonicalizeUrl(input.url);
+      const dedupeKey = await sha1Hex(canonicalUrl);
+      const { error } = await db
+        .from("feed_items")
+        .update({
+          title_zh: input.titleZh,
+          summary_zh: input.summaryZh,
+          url: input.url,
+          canonical_url: canonicalUrl,
+          dedupe_key: dedupeKey,
+          topic_slugs: input.topicSlugs,
+          item_type: input.itemType,
+          is_featured: input.isFeatured,
+          search_title: toSearchField(current.title, input.titleZh),
+          search_body: toSearchField(current.excerpt, input.summaryZh),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id);
+
+      if (error) {
+        if (error.code === "23505") {
+          return fail("已经有另一条内容指向这个地址。", 409, {
+            fieldErrors: { url: ["换一个地址，或者删掉那条重复的内容"] },
+          });
+        }
+        return fail(error.message, 500);
+      }
+      return ok({ message: "已保存。" });
+    }
+
+    case "queue.delete": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的条目 ID", 400);
+      const { error } = await db.from("feed_items").delete().eq("id", id);
+      if (error) return fail(error.message, 500);
+      return ok({ deleted: true });
+    }
+
+    case "benchmarks.list": {
+      const rawStatus = typeof payload.status === "string" ? payload.status : "pending";
+      const status = SUBMISSION_STATUSES.has(rawStatus) ? rawStatus : "pending";
+      const [countsRes, itemsRes] = await Promise.all([
+        db.rpc("admin_benchmark_counts"),
+        db.rpc("admin_list_benchmark_submissions", { p_status: status, p_limit: 100 }),
+      ]);
+      if (countsRes.error) return fail(countsRes.error.message, 500);
+      if (itemsRes.error) return fail(itemsRes.error.message, 500);
+      return ok({
+        counts: countsRes.data ?? { pending: 0, approved: 0, rejected: 0, withdrawn: 0 },
+        items: Array.isArray(itemsRes.data) ? itemsRes.data : [],
+      });
+    }
+
+    case "benchmarks.approve": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的测评记录 ID", 400);
+      const now = new Date().toISOString();
+      const { error } = await db
+        .from("benchmark_submissions")
+        .update({ status: "approved", reject_reason: null, reviewed_at: now, updated_at: now })
+        .eq("id", id)
+        .in("status", ["pending", "rejected"]);
+      if (error) return fail(error.message, 500);
+      return ok({ message: "已通过。" });
+    }
+
+    case "benchmarks.reject": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的测评记录 ID", 400);
+      const reason = typeof payload.reason === "string" ? payload.reason.trim().slice(0, 280) : "";
+      const now = new Date().toISOString();
+      const { error } = await db
+        .from("benchmark_submissions")
+        .update({
+          status: "rejected",
+          reject_reason: reason || "未通过核实",
+          reviewed_at: now,
+          updated_at: now,
+        })
+        .eq("id", id)
+        .in("status", ["pending", "approved"]);
+      if (error) return fail(error.message, 500);
+      return ok({ message: "已拒绝。" });
+    }
+
+    case "benchmarks.setTrustLevel": {
+      const userId = typeof payload.userId === "string" ? payload.userId.trim() : "";
+      const trustLevel = typeof payload.trustLevel === "string" ? payload.trustLevel : "";
+      if (!userId) return fail("无效的用户 ID", 400);
+      if (!USER_TRUST_LEVELS.has(trustLevel)) return fail("信任等级不合法", 400);
+      const { error } = await db
+        .from("user_profiles")
+        .update({ trust_level: trustLevel, updated_at: new Date().toISOString() })
+        .eq("user_id", userId);
+      if (error) return fail(error.message, 500);
+      return ok({ message: "已更新用户信任等级。" });
+    }
+
+    case "runs.list": {
+      const limit = Math.min(Math.max(parsePosInt(payload.limit) ?? 40, 1), 100);
+      const { data, error } = await db
+        .from("ingest_runs")
+        .select("*")
+        .order("id", { ascending: false })
+        .limit(limit);
+      if (error) return fail(error.message, 500);
+      return ok({ items: data ?? [], workflowConfigured });
+    }
+
+    case "workflows.triggerDeploy": {
+      const result = await triggerGitHubWorkflow("deploy", workflowEnv);
+      if (!result.ok) return fail(result.message, 502);
+      return ok({ message: result.message });
+    }
+
+    case "workflows.triggerIngest": {
+      const forceDeploy = Boolean(payload.forceDeploy);
+      const result = await triggerGitHubWorkflow("ingest", workflowEnv, { forceDeploy });
+      if (!result.ok) return fail(result.message, 502);
+      return ok({ message: result.message });
+    }
+
+    case "admins.list": {
+      const { data, error } = await db
+        .from("admin_github_accounts")
+        .select("id, github_id, github_login, enabled, note, created_at, updated_at")
+        .order("id", { ascending: true });
+      if (error) return fail(error.message, 500);
+      return ok({ items: data ?? [] });
+    }
+
+    case "admins.add": {
+      const rawLogin = typeof payload.githubLogin === "string" ? payload.githubLogin.trim().replace(/^@/, "") : "";
+      const rawId = typeof payload.githubId === "string" ? payload.githubId.trim() : "";
+      const note = typeof payload.note === "string" ? payload.note.trim().slice(0, 280) : "";
+
+      if (!rawLogin && !rawId) return fail("请填写 GitHub 用户名或数字 ID。", 400);
+
+      let githubId = rawId;
+      let githubLogin = rawLogin;
+      if (!githubId) {
+        if (!/^[A-Za-z0-9-]{1,39}$/.test(rawLogin)) {
+          return fail("GitHub 用户名格式不合法。", 400);
+        }
+        const ghRes = await fetch(`https://api.github.com/users/${encodeURIComponent(rawLogin)}`, {
+          headers: { accept: "application/vnd.github+json", "user-agent": "local-ai-admin" },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!ghRes.ok) {
+          return fail(`未找到 GitHub 用户 @${rawLogin}（HTTP ${ghRes.status}）。`, 404);
+        }
+        const ghUser = (await ghRes.json()) as { id?: number; login?: string };
+        if (!ghUser.id || !ghUser.login) return fail("无法解析 GitHub 用户 ID。", 502);
+        githubId = String(ghUser.id);
+        githubLogin = ghUser.login;
+      } else if (!/^\d+$/.test(githubId)) {
+        return fail("GitHub ID 必须为纯数字。", 400);
+      }
+
+      const now = new Date().toISOString();
+      const { data, error } = await db
+        .from("admin_github_accounts")
+        .upsert(
+          {
+            github_id: githubId,
+            github_login: githubLogin || githubId,
+            enabled: true,
+            note,
+            updated_at: now,
+          },
+          { onConflict: "github_id" },
+        )
+        .select("id, github_id, github_login, enabled, note, created_at, updated_at")
+        .single();
+      if (error) return fail(error.message, 500);
+      return ok({ item: data, message: `已授权管理员 @${data.github_login}（ID ${data.github_id}）。` }, 201);
+    }
+
+    case "admins.toggle": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的管理员记录 ID", 400);
+      const enabled = Boolean(payload.enabled);
+      const { data: target, error: readErr } = await db
+        .from("admin_github_accounts")
+        .select("id, github_id")
+        .eq("id", id)
+        .maybeSingle();
+      if (readErr) return fail(readErr.message, 500);
+      if (!target) return fail("管理员记录不存在", 404);
+      if (!enabled && target.github_id === admin.githubId) {
+        return fail("不能停用当前正在使用的管理员账号。", 400);
+      }
+      const { error } = await db
+        .from("admin_github_accounts")
+        .update({ enabled, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (error) return fail(error.message, 500);
+      return ok({ enabled });
+    }
+
+    default:
+      return fail(`未知操作：${action}`, 400);
+  }
+}

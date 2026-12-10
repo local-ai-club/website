@@ -125,6 +125,14 @@ export function renderCloudflareHeaders(noindex = false): string {
     "  Content-Type: application/rss+xml; charset=utf-8",
     "  Cache-Control: public, max-age=300",
     "",
+    "/admin",
+    "  Cache-Control: no-store, max-age=0",
+    "  X-Robots-Tag: noindex, nofollow",
+    "",
+    "/admin/*",
+    "  Cache-Control: no-store, max-age=0",
+    "  X-Robots-Tag: noindex, nofollow",
+    "",
   ].join("\n");
 }
 

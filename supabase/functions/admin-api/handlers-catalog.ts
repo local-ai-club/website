@@ -1,0 +1,451 @@
+import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
+
+import {
+  TOOL_CATEGORY_META,
+  repoFullNameOf,
+  toSearchField,
+  validateSourceInput,
+  validateToolInput,
+  validateTopicInput,
+} from "./helpers.ts";
+
+export interface HandlerResponse {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+const ok = (body: Record<string, unknown>, status = 200): HandlerResponse => ({ status, body });
+const fail = (error: string, status = 400, extra?: Record<string, unknown>): HandlerResponse => ({
+  status,
+  body: { error, ...(extra ?? {}) },
+});
+
+function parsePosInt(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+async function listTopicRefs(db: SupabaseClient) {
+  const { data, error } = await db
+    .from("topics")
+    .select("slug, name")
+    .order("sort_order", { ascending: true })
+    .order("id", { ascending: true });
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+export async function handleCatalogAction(
+  db: SupabaseClient,
+  action: string,
+  payload: Record<string, unknown>,
+): Promise<HandlerResponse | null> {
+  switch (action) {
+    case "tools.list": {
+      const page = Math.max(1, parsePosInt(payload.page) ?? 1);
+      const pageSize = 40;
+      const category = typeof payload.category === "string" ? payload.category.trim() : "";
+      const q = typeof payload.q === "string" ? payload.q.trim() : "";
+
+      let query = db
+        .from("tools")
+        .select("id, slug, name, tagline, category, published, featured, stars, verified_at, updated_at", {
+          count: "exact",
+        });
+
+      if (category && Object.prototype.hasOwnProperty.call(TOOL_CATEGORY_META, category)) {
+        query = query.eq("category", category);
+      }
+      if (q) {
+        const escaped = q.replace(/[\\%_]/g, "\\$&");
+        query = query.ilike("name", `%${escaped}%`);
+      }
+
+      const from = (page - 1) * pageSize;
+      const { data, count, error } = await query
+        .order("featured", { ascending: false })
+        .order("stars", { ascending: false, nullsFirst: false })
+        .order("name", { ascending: true })
+        .range(from, from + pageSize - 1);
+
+      if (error) return fail(error.message, 500);
+      return ok({ items: data ?? [], total: count ?? 0, page, pageSize });
+    }
+
+    case "tools.meta": {
+      const topics = await listTopicRefs(db);
+      return ok({ topics });
+    }
+
+    case "tools.get": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的工具 ID", 400);
+      const [toolRes, topics] = await Promise.all([
+        db.from("tools").select("*").eq("id", id).maybeSingle(),
+        listTopicRefs(db),
+      ]);
+      if (toolRes.error) return fail(toolRes.error.message, 500);
+      if (!toolRes.data) return fail("工具不存在", 404);
+      return ok({ tool: toolRes.data, topics });
+    }
+
+    case "tools.create": {
+      const parsed = validateToolInput(payload.data);
+      if (!parsed.ok) return fail(parsed.error, 400, { fieldErrors: parsed.fieldErrors });
+      const input = parsed.data;
+
+      const { data: taken } = await db.from("tools").select("id").eq("slug", input.slug).limit(1);
+      if (taken && taken.length > 0) {
+        return fail("保存失败", 409, { fieldErrors: { slug: ["这个 slug 已经被另一个条目占用了"] } });
+      }
+
+      const cat = TOOL_CATEGORY_META[input.category];
+      const now = new Date().toISOString();
+      const { data: created, error } = await db
+        .from("tools")
+        .insert({
+          slug: input.slug,
+          name: input.name,
+          tagline: input.tagline,
+          summary: input.summary,
+          best_for: input.bestFor,
+          highlights: input.highlights,
+          category: input.category,
+          platforms: input.platforms,
+          license: input.license,
+          is_open_source: input.isOpenSource,
+          pricing: input.pricing,
+          hardware: input.hardware,
+          hardware_note: input.hardwareNote,
+          website_url: input.websiteUrl,
+          repo_url: input.repoUrl,
+          repo_full_name: repoFullNameOf(input.repoUrl),
+          docs_url: input.docsUrl,
+          topic_slugs: input.topicSlugs,
+          featured: input.featured,
+          published: input.published,
+          verified_at: now,
+          updated_at: now,
+          search_title: toSearchField(input.name, input.tagline),
+          search_body: toSearchField(input.summary, input.bestFor, input.license, cat?.label, cat?.en),
+        })
+        .select("id")
+        .single();
+
+      if (error) {
+        if (error.code === "23505") {
+          return fail("保存失败", 409, { fieldErrors: { slug: ["这个 slug 已经被另一个条目占用了"] } });
+        }
+        return fail(error.message, 500);
+      }
+      return ok({ id: created.id, message: "已创建工具。" }, 201);
+    }
+
+    case "tools.update": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的工具 ID", 400);
+      const parsed = validateToolInput(payload.data);
+      if (!parsed.ok) return fail(parsed.error, 400, { fieldErrors: parsed.fieldErrors });
+      const input = parsed.data;
+
+      const { data: clash } = await db.from("tools").select("id").eq("slug", input.slug).limit(2);
+      if (clash?.some((row) => row.id !== id)) {
+        return fail("保存失败", 409, { fieldErrors: { slug: ["这个 slug 已经被另一个条目占用了"] } });
+      }
+
+      const cat = TOOL_CATEGORY_META[input.category];
+      const now = new Date().toISOString();
+      const { error } = await db
+        .from("tools")
+        .update({
+          slug: input.slug,
+          name: input.name,
+          tagline: input.tagline,
+          summary: input.summary,
+          best_for: input.bestFor,
+          highlights: input.highlights,
+          category: input.category,
+          platforms: input.platforms,
+          license: input.license,
+          is_open_source: input.isOpenSource,
+          pricing: input.pricing,
+          hardware: input.hardware,
+          hardware_note: input.hardwareNote,
+          website_url: input.websiteUrl,
+          repo_url: input.repoUrl,
+          repo_full_name: repoFullNameOf(input.repoUrl),
+          docs_url: input.docsUrl,
+          topic_slugs: input.topicSlugs,
+          featured: input.featured,
+          published: input.published,
+          verified_at: now,
+          updated_at: now,
+          search_title: toSearchField(input.name, input.tagline),
+          search_body: toSearchField(input.summary, input.bestFor, input.license, cat?.label, cat?.en),
+        })
+        .eq("id", id);
+
+      if (error) {
+        if (error.code === "23505") {
+          return fail("保存失败", 409, { fieldErrors: { slug: ["这个 slug 已经被另一个条目占用了"] } });
+        }
+        return fail(error.message, 500);
+      }
+      return ok({ message: "已保存。" });
+    }
+
+    case "tools.setPublished": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的工具 ID", 400);
+      const published = Boolean(payload.published);
+      const { error } = await db
+        .from("tools")
+        .update({ published, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (error) return fail(error.message, 500);
+      return ok({ published });
+    }
+
+    case "tools.delete": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的工具 ID", 400);
+      const { error } = await db.from("tools").delete().eq("id", id);
+      if (error) return fail(error.message, 500);
+      return ok({ deleted: true });
+    }
+
+    case "topics.list": {
+      const { data, error } = await db
+        .from("topics")
+        .select("id, slug, name, kicker, published, sort_order, updated_at")
+        .order("sort_order", { ascending: true })
+        .order("id", { ascending: true });
+      if (error) return fail(error.message, 500);
+      return ok({ items: data ?? [] });
+    }
+
+    case "topics.get": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的专题 ID", 400);
+      const { data, error } = await db.from("topics").select("*").eq("id", id).maybeSingle();
+      if (error) return fail(error.message, 500);
+      if (!data) return fail("专题不存在", 404);
+      return ok({ topic: data });
+    }
+
+    case "topics.create": {
+      const parsed = validateTopicInput(payload.data);
+      if (!parsed.ok) return fail(parsed.error, 400, { fieldErrors: parsed.fieldErrors });
+      const input = parsed.data;
+
+      const { data: taken } = await db.from("topics").select("id").eq("slug", input.slug).limit(1);
+      if (taken && taken.length > 0) {
+        return fail("保存失败", 409, { fieldErrors: { slug: ["这个 slug 已经被另一篇专题占用了"] } });
+      }
+
+      const { data: nextOrder } = await db.rpc("admin_next_topic_sort_order");
+      const sortOrder = typeof nextOrder === "number" ? nextOrder : 1;
+      const now = new Date().toISOString();
+
+      const { data: created, error } = await db
+        .from("topics")
+        .insert({
+          slug: input.slug,
+          name: input.name,
+          kicker: input.kicker,
+          summary: input.summary,
+          body: input.body,
+          sort_order: sortOrder,
+          published: input.published,
+          updated_at: now,
+          search_title: toSearchField(input.name, input.slug),
+          search_body: toSearchField(input.summary),
+        })
+        .select("id")
+        .single();
+
+      if (error) {
+        if (error.code === "23505") {
+          return fail("保存失败", 409, { fieldErrors: { slug: ["这个 slug 已经被另一篇专题占用了"] } });
+        }
+        return fail(error.message, 500);
+      }
+      return ok({ id: created.id, message: "已创建专题。" }, 201);
+    }
+
+    case "topics.update": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的专题 ID", 400);
+      const parsed = validateTopicInput(payload.data);
+      if (!parsed.ok) return fail(parsed.error, 400, { fieldErrors: parsed.fieldErrors });
+      const input = parsed.data;
+
+      const { data: clash } = await db.from("topics").select("id").eq("slug", input.slug).limit(2);
+      if (clash?.some((row) => row.id !== id)) {
+        return fail("保存失败", 409, { fieldErrors: { slug: ["这个 slug 已经被另一篇专题占用了"] } });
+      }
+
+      const { error } = await db
+        .from("topics")
+        .update({
+          slug: input.slug,
+          name: input.name,
+          kicker: input.kicker,
+          summary: input.summary,
+          body: input.body,
+          published: input.published,
+          updated_at: new Date().toISOString(),
+          search_title: toSearchField(input.name, input.slug),
+          search_body: toSearchField(input.summary),
+        })
+        .eq("id", id);
+
+      if (error) {
+        if (error.code === "23505") {
+          return fail("保存失败", 409, { fieldErrors: { slug: ["这个 slug 已经被另一篇专题占用了"] } });
+        }
+        return fail(error.message, 500);
+      }
+      return ok({ message: "已保存。" });
+    }
+
+    case "topics.setPublished": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的专题 ID", 400);
+      const published = Boolean(payload.published);
+      const { error } = await db
+        .from("topics")
+        .update({ published, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (error) return fail(error.message, 500);
+      return ok({ published });
+    }
+
+    case "topics.delete": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的专题 ID", 400);
+      const { error } = await db.from("topics").delete().eq("id", id);
+      if (error) return fail(error.message, 500);
+      return ok({ deleted: true });
+    }
+
+    case "sources.list": {
+      const { data, error } = await db.from("sources").select("*").order("id", { ascending: true });
+      if (error) return fail(error.message, 500);
+      return ok({ items: data ?? [] });
+    }
+
+    case "sources.meta": {
+      const topics = await listTopicRefs(db);
+      return ok({ topics });
+    }
+
+    case "sources.get": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的来源 ID", 400);
+      const [sourceRes, topics, countsRes] = await Promise.all([
+        db.from("sources").select("*").eq("id", id).maybeSingle(),
+        listTopicRefs(db),
+        db.rpc("admin_source_feed_counts", { p_source_id: id }),
+      ]);
+      if (sourceRes.error) return fail(sourceRes.error.message, 500);
+      if (!sourceRes.data) return fail("来源不存在", 404);
+      const feedCounts = (countsRes.data as { total?: number; approved?: number } | null) ?? {
+        total: 0,
+        approved: 0,
+      };
+      return ok({
+        source: sourceRes.data,
+        topics,
+        feedCounts: { total: Number(feedCounts.total ?? 0), approved: Number(feedCounts.approved ?? 0) },
+      });
+    }
+
+    case "sources.create": {
+      const parsed = validateSourceInput(payload.data);
+      if (!parsed.ok) return fail(parsed.error, 400, { fieldErrors: parsed.fieldErrors });
+      const input = parsed.data;
+      const { data: created, error } = await db
+        .from("sources")
+        .insert({
+          name: input.name,
+          type: input.type,
+          url: input.url,
+          query: input.query,
+          home_url: input.homeUrl,
+          trust: input.trust,
+          auto_approve: input.autoApprove,
+          enabled: input.enabled,
+          topic_hints: input.topicHints,
+          min_score: input.minScore,
+          note: input.note,
+        })
+        .select("id")
+        .single();
+      if (error) return fail(error.message, 500);
+      return ok({ id: created.id, message: "已添加来源。" }, 201);
+    }
+
+    case "sources.update": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的来源 ID", 400);
+      const parsed = validateSourceInput(payload.data);
+      if (!parsed.ok) return fail(parsed.error, 400, { fieldErrors: parsed.fieldErrors });
+      const input = parsed.data;
+      const { error } = await db
+        .from("sources")
+        .update({
+          name: input.name,
+          type: input.type,
+          url: input.url,
+          query: input.query,
+          home_url: input.homeUrl,
+          trust: input.trust,
+          auto_approve: input.autoApprove,
+          enabled: input.enabled,
+          topic_hints: input.topicHints,
+          min_score: input.minScore,
+          note: input.note,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id);
+      if (error) return fail(error.message, 500);
+      return ok({ message: "已保存。" });
+    }
+
+    case "sources.setEnabled": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的来源 ID", 400);
+      const enabled = Boolean(payload.enabled);
+      const { error } = await db
+        .from("sources")
+        .update({ enabled, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (error) return fail(error.message, 500);
+      return ok({ enabled });
+    }
+
+    case "sources.setAutoApprove": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的来源 ID", 400);
+      const autoApprove = Boolean(payload.autoApprove);
+      const { error } = await db
+        .from("sources")
+        .update({ auto_approve: autoApprove, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (error) return fail(error.message, 500);
+      return ok({ autoApprove });
+    }
+
+    case "sources.delete": {
+      const id = parsePosInt(payload.id);
+      if (!id) return fail("无效的来源 ID", 400);
+      const { error } = await db.from("sources").delete().eq("id", id);
+      if (error) return fail(error.message, 500);
+      return ok({ deleted: true });
+    }
+
+    default:
+      return null;
+  }
+}
