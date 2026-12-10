@@ -15,13 +15,17 @@ import type {
   PublicBenchmarkSubmission,
   PublicCommunityAggregate,
 } from "@/modules/community/contracts";
-import type { OfficialBenchmarkEntry } from "@/modules/community/official-catalog";
+import type {
+  CatalogArtifactMeta,
+  OfficialBenchmarkEntry,
+} from "@/modules/community/official-catalog";
 
 type SourceFilter = "all" | "official" | "community";
 type SortKey = "pass_rate" | "speed" | "date";
 
 interface BenchmarksViewProps {
   officialBenchmarks?: OfficialBenchmarkEntry[];
+  artifactMeta?: Record<string, CatalogArtifactMeta>;
 }
 
 function normalizeHardwareKey(label: string): string {
@@ -51,7 +55,10 @@ function compareBySortKey(
   return (b.speed ?? -1) - (a.speed ?? -1);
 }
 
-export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps) {
+export function BenchmarksView({
+  officialBenchmarks = [],
+  artifactMeta = {},
+}: BenchmarksViewProps) {
   const configured = isSupabaseBrowserConfigured();
   const [loading, setLoading] = useState(configured);
   const [aggregates, setAggregates] = useState<PublicCommunityAggregate[]>([]);
@@ -86,27 +93,44 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
     };
   }, [configured]);
 
-  const artifactTitleMap = useMemo(() => {
-    const map = new Map<string, string>();
+  const mergedArtifactMeta = useMemo(() => {
+    const map: Record<string, CatalogArtifactMeta> = { ...artifactMeta };
     for (const row of officialBenchmarks) {
-      if (row.artifact_id && row.model_title) {
-        map.set(row.artifact_id, row.model_title);
+      if (row.artifact_id && !map[row.artifact_id]) {
+        map[row.artifact_id] = {
+          title: row.model_title || row.artifact_id,
+          quantization: row.quantization || "",
+        };
       }
     }
     return map;
-  }, [officialBenchmarks]);
+  }, [artifactMeta, officialBenchmarks]);
 
-  const { hardwareOptions, canonicalHardwareKey } = useMemo(() => {
+  const artifactTitleMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [id, info] of Object.entries(mergedArtifactMeta)) {
+      if (info.title) map.set(id, info.title);
+    }
+    return map;
+  }, [mergedArtifactMeta]);
+
+  const { hardwareOptions, canonicalHardwareKey, hardwareLabelByClass } = useMemo(() => {
     const aliasToCanonical = new Map<string, string>();
     const byKey = new Map<string, string>();
+    const labelByClass: Record<string, string> = {};
     for (const row of officialBenchmarks) {
       if (row.hardware_label) {
-        byKey.set(normalizeHardwareKey(row.hardware_label), row.hardware_label);
+        const key = normalizeHardwareKey(row.hardware_label);
+        byKey.set(key, row.hardware_label);
+        if (!labelByClass[key]) labelByClass[key] = row.hardware_label;
       }
     }
     for (const row of submissions) {
       const labelKey = row.hardware_label ? normalizeHardwareKey(row.hardware_label) : "";
       const canonical = labelKey || normalizeHardwareKey(row.hardware_class);
+      if (row.hardware_class && row.hardware_label && !labelByClass[row.hardware_class]) {
+        labelByClass[row.hardware_class] = row.hardware_label;
+      }
       if (row.hardware_class && canonical) {
         aliasToCanonical.set(row.hardware_class, canonical);
         aliasToCanonical.set(normalizeHardwareKey(row.hardware_class), canonical);
@@ -125,12 +149,15 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
         if (!byKey.has(canonical)) {
           byKey.set(canonical, row.hardware_class);
         }
+        if (!labelByClass[row.hardware_class] && byKey.has(canonical)) {
+          labelByClass[row.hardware_class] = byKey.get(canonical)!;
+        }
       }
     }
     const options = Array.from(byKey.entries())
       .map(([key, label]) => ({ key, label }))
       .sort((a, b) => a.label.localeCompare(b.label));
-    return { hardwareOptions: options, canonicalHardwareKey: resolveKey };
+    return { hardwareOptions: options, canonicalHardwareKey: resolveKey, hardwareLabelByClass: labelByClass };
   }, [officialBenchmarks, submissions, aggregates]);
 
   const filteredOfficial = useMemo(() => {
@@ -469,8 +496,12 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
             </div>
           ) : (
             <>
-              <CommunityAggregatesTable rows={filteredAggs} />
-              <CommunitySubmissionsTable rows={filteredSubs} />
+              <CommunityAggregatesTable
+                rows={filteredAggs}
+                artifactMeta={mergedArtifactMeta}
+                hardwareLabels={hardwareLabelByClass}
+              />
+              <CommunitySubmissionsTable rows={filteredSubs} artifactMeta={mergedArtifactMeta} />
             </>
           )}
         </>
