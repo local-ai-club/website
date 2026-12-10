@@ -238,6 +238,25 @@ export const admins = pgTable(
   (t) => [uniqueIndex("admins_email_idx").on(t.email)],
 ).enableRLS();
 
+export const adminGithubAccounts = pgTable(
+  "admin_github_accounts",
+  {
+    id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
+    githubId: text("github_id").notNull(),
+    githubLogin: text("github_login").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    note: text("note").notNull().default(""),
+    createdAt,
+    updatedAt,
+  },
+  (t) => [
+    uniqueIndex("admin_github_accounts_github_id_idx").on(t.githubId),
+    check("admin_github_accounts_github_id_check", sql`char_length(trim(${t.githubId})) > 0`),
+    check("admin_github_accounts_github_login_check", sql`char_length(trim(${t.githubLogin})) > 0`),
+    check("admin_github_accounts_note_len_check", sql`char_length(${t.note}) <= 280`),
+  ],
+).enableRLS();
+
 export const userProfiles = pgTable(
   "user_profiles",
   {
