@@ -15,10 +15,7 @@ import type {
   PublicBenchmarkSubmission,
   PublicCommunityAggregate,
 } from "@/modules/community/contracts";
-import {
-  isExcludedLeaderboardArtifact,
-  type OfficialBenchmarkEntry,
-} from "@/modules/community/official-catalog";
+import type { OfficialBenchmarkEntry } from "@/modules/community/official-catalog";
 
 type SourceFilter = "all" | "official" | "community";
 type SortKey = "pass_rate" | "speed" | "date";
@@ -74,12 +71,8 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
     void fetchPublicBenchmarks()
       .then((res) => {
         if (!active) return;
-        setAggregates(
-          res.aggregates.filter((row) => !isExcludedLeaderboardArtifact(row.artifact_id)),
-        );
-        setSubmissions(
-          res.submissions.filter((row) => !isExcludedLeaderboardArtifact(row.artifact_id)),
-        );
+        setAggregates(res.aggregates);
+        setSubmissions(res.submissions);
       })
       .catch((err) => {
         if (!active) return;
@@ -93,25 +86,20 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
     };
   }, [configured]);
 
-  const visibleOfficialSource = useMemo(
-    () => officialBenchmarks.filter((row) => !isExcludedLeaderboardArtifact(row.artifact_id)),
-    [officialBenchmarks],
-  );
-
   const artifactTitleMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const row of visibleOfficialSource) {
+    for (const row of officialBenchmarks) {
       if (row.artifact_id && row.model_title) {
         map.set(row.artifact_id, row.model_title);
       }
     }
     return map;
-  }, [visibleOfficialSource]);
+  }, [officialBenchmarks]);
 
   const { hardwareOptions, canonicalHardwareKey } = useMemo(() => {
     const aliasToCanonical = new Map<string, string>();
     const byKey = new Map<string, string>();
-    for (const row of visibleOfficialSource) {
+    for (const row of officialBenchmarks) {
       if (row.hardware_label) {
         byKey.set(normalizeHardwareKey(row.hardware_label), row.hardware_label);
       }
@@ -143,11 +131,11 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
       .map(([key, label]) => ({ key, label }))
       .sort((a, b) => a.label.localeCompare(b.label));
     return { hardwareOptions: options, canonicalHardwareKey: resolveKey };
-  }, [visibleOfficialSource, submissions, aggregates]);
+  }, [officialBenchmarks, submissions, aggregates]);
 
   const filteredOfficial = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matched = visibleOfficialSource.filter((row) => {
+    const matched = officialBenchmarks.filter((row) => {
       if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
       if (hardwareFilter !== "all" && canonicalHardwareKey(row.hardware_label) !== hardwareFilter) {
         return false;
@@ -170,7 +158,7 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
         { passRate: b.pass_rate, speed: b.speed_tps, date: b.measured_at },
       ),
     );
-  }, [visibleOfficialSource, canonicalHardwareKey, query, reasoningFilter, hardwareFilter, sortBy]);
+  }, [officialBenchmarks, canonicalHardwareKey, query, reasoningFilter, hardwareFilter, sortBy]);
 
   const filteredAggs = useMemo(() => {
     const q = query.trim().toLowerCase();

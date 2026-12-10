@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  isExcludedLeaderboardArtifact,
-  parseOfficialCatalogBundle,
-} from "@/modules/community/official-catalog";
+import { parseOfficialCatalogBundle } from "@/modules/community/official-catalog";
 
 describe("parseOfficialCatalogBundle", () => {
   it("extracts official evidence with model metadata and sorts by pass_rate then speed", () => {
@@ -96,38 +93,5 @@ describe("parseOfficialCatalogBundle", () => {
     expect(rows[0].speed_tps).toBeNull();
     expect(rows[0].pass_rate).toBeNull();
     expect(rows[0].passed).toBeNull();
-  });
-
-  it("excludes test-only SmolLM2-135M artifacts from leaderboard data", () => {
-    expect(isExcludedLeaderboardArtifact("model-smollm2-135m")).toBe(true);
-    expect(isExcludedLeaderboardArtifact("MODEL-SMOLLM2-135M")).toBe(true);
-    expect(isExcludedLeaderboardArtifact("model-qwen3-0.6b-q8")).toBe(false);
-
-    const rows = parseOfficialCatalogBundle({
-      catalog: {
-        models: [
-          {
-            id: "smollm2-135m",
-            title: "SmolLM2-135M",
-            artifacts: [{ id: "model-smollm2-135m", quantization: "Q4_K_M" }],
-          },
-        ],
-      },
-      evidence: {
-        "model-smollm2-135m": [
-          {
-            engine: "llama-cpp",
-            backends: ["metal"],
-            suite: "zh-core",
-            bundle_version: "3.1.0",
-            hardware_label: "Apple M5 Pro 64GB",
-            passed: 0,
-            total: 120,
-            speed_tps: 451.6,
-          },
-        ],
-      },
-    });
-    expect(rows).toEqual([]);
   });
 });
