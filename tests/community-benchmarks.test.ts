@@ -37,6 +37,9 @@ describe("community submission schema & edge validator parity", () => {
     const zodOut = communitySubmissionInputSchema.parse(validPayload);
     const edgeOut = parseCommunitySubmission(validPayload);
     expect(edgeOut).toEqual(zodOut);
+
+    const padded = { ...validPayload, scorer_version: " phase2.v3 " };
+    expect(parseCommunitySubmission(padded)).toEqual(communitySubmissionInputSchema.parse(padded));
   });
 
   it("rejects overlong sha256, overlong artifact_id, missing nullable metrics, and invalid mode in both", () => {

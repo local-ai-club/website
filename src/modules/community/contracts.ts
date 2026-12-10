@@ -40,7 +40,7 @@ export const communitySubmissionInputSchema = z
     backend: z.string().trim().min(1).max(64),
     suite: z.string().trim().min(1).max(64),
     bundle_version: z.string().trim().min(1).max(32),
-    scorer_version: z.enum(SUPPORTED_SCORER_VERSIONS),
+    scorer_version: z.string().trim().pipe(z.enum(SUPPORTED_SCORER_VERSIONS)),
     reasoning_mode: z.enum(REASONING_MODES),
     speed_metric: z.enum(SPEED_METRICS),
     speed_tps: z.number().finite().min(0.0001).max(100000).nullable(),
