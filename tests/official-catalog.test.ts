@@ -1,29 +1,65 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
+import { PLATFORM_LOGO_SRC } from "@/components/site/benchmarks-model-cells";
 import {
   DEFAULT_CATALOG_META_URL,
+  buildModelHomepageUrl,
   fetchOfficialCatalogBrowser,
   fetchOfficialCatalogSha256,
+  hasModelPlatform,
+  matchesArtifactSearch,
   parseOfficialCatalogBundle,
   parseOfficialCatalogMeta,
+  resolveArtifactAuthors,
   resolveCatalogMetaUrl,
 } from "@/modules/community/official-catalog";
 import { hashPublicContentPayload } from "@/modules/static/public-hash";
 
 describe("parseOfficialCatalogBundle", () => {
-  it("extracts official evidence with model metadata and sorts by pass_rate then speed", () => {
+  it("extracts official evidence with model metadata, authors, and HF/ModelScope homepage links", () => {
     const bundle = {
       catalog: {
         models: [
           {
             id: "bonsai-2.5",
             title: "Bonsai 2.5 27B",
-            artifacts: [{ id: "model-bonsai-2.5-27b-pq2", quantization: "PTQ1_0" }],
+            publisher: "PrismML",
+            artifacts: [
+              {
+                id: "model-bonsai-2.5-27b-pq2",
+                quantization: "PTQ1_0",
+                publisher: "PrismML",
+                sources: {
+                  modelscope: {
+                    repo: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+                    path: "Ternary-Bonsai-2.5-27B-PQ2_0.gguf",
+                  },
+                  hf: {
+                    repo: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+                    path: "Ternary-Bonsai-2.5-27B-PQ2_0.gguf",
+                  },
+                },
+              },
+            ],
           },
           {
             id: "qwen3-0.6b",
             title: "Qwen3 0.6B",
-            artifacts: [{ id: "model-qwen3-0.6b-q8", quantization: "Q8_0" }],
+            publisher: "Qwen",
+            artifacts: [
+              {
+                id: "model-qwen3-0.6b-q8",
+                quantization: "Q8_0",
+                publisher: "Unsloth",
+                sources: {
+                  hf: {
+                    repo: "unsloth/Qwen3-0.6B-GGUF",
+                  },
+                },
+              },
+            ],
           },
         ],
       },
@@ -69,6 +105,20 @@ describe("parseOfficialCatalogBundle", () => {
       artifact_id: "model-bonsai-2.5-27b-pq2",
       model_title: "Bonsai 2.5 27B",
       quantization: "PTQ1_0",
+      model_publisher: "PrismML",
+      artifact_publisher: "PrismML",
+      sources: [
+        {
+          platform: "huggingface",
+          repo: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+          url: "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+        },
+        {
+          platform: "modelscope",
+          repo: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+          url: "https://modelscope.cn/models/prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+        },
+      ],
       reasoning_mode: "on",
       pass_rate: 0.6583,
     });
@@ -76,6 +126,15 @@ describe("parseOfficialCatalogBundle", () => {
       artifact_id: "model-qwen3-0.6b-q8",
       model_title: "Qwen3 0.6B",
       quantization: "Q8_0",
+      model_publisher: "Qwen",
+      artifact_publisher: "Unsloth",
+      sources: [
+        {
+          platform: "huggingface",
+          repo: "unsloth/Qwen3-0.6B-GGUF",
+          url: "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF",
+        },
+      ],
       reasoning_mode: "off",
       pass_rate: 0.5,
     });
@@ -101,25 +160,129 @@ describe("parseOfficialCatalogBundle", () => {
     expect(rows[0].speed_tps).toBeNull();
     expect(rows[0].pass_rate).toBeNull();
     expect(rows[0].passed).toBeNull();
+    expect(rows[0].sources).toEqual([]);
   });
 
-  it("extracts artifact title and quantization metadata even without official evidence", () => {
+  it("extracts artifact metadata including polystrata gguf sources and rejects unsafe repo paths", () => {
     const meta = parseOfficialCatalogMeta({
       catalog: {
         models: [
           {
-            id: "smollm2-135m",
-            title: "SmolLM2-135M",
-            artifacts: [{ id: "model-smollm2-135m", quantization: "Q4_K_M" }],
+            id: "gemma-4-26b-a4b",
+            title: "Gemma-4-26B-A4B",
+            publisher: "Google",
+            artifacts: [
+              {
+                id: "polystrata-gemma4-ud-q3-k-m",
+                quantization: "UD-Q3_K_M",
+                publisher: "Google",
+                sources: {
+                  polystrata: {
+                    gguf_sources: {
+                      huggingface_repo: "unsloth/gemma-4-26B-A4B-it-GGUF",
+                      modelscope_repo: "unsloth/gemma-4-26B-A4B-it-GGUF",
+                    },
+                  },
+                },
+              },
+              {
+                id: "model-bad-source",
+                quantization: "Q4_K_M",
+                sources: {
+                  hf: { repo: "https://evil.example/foo" },
+                  modelscope: { repo: "../etc/passwd" },
+                },
+              },
+            ],
           },
         ],
       },
       evidence: {},
     });
-    expect(meta["model-smollm2-135m"]).toEqual({
-      title: "SmolLM2-135M",
-      quantization: "Q4_K_M",
+
+    expect(meta["polystrata-gemma4-ud-q3-k-m"]).toEqual({
+      title: "Gemma-4-26B-A4B",
+      quantization: "UD-Q3_K_M",
+      model_publisher: "Google",
+      artifact_publisher: "Google",
+      sources: [
+        {
+          platform: "huggingface",
+          repo: "unsloth/gemma-4-26B-A4B-it-GGUF",
+          url: "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF",
+        },
+        {
+          platform: "modelscope",
+          repo: "unsloth/gemma-4-26B-A4B-it-GGUF",
+          url: "https://modelscope.cn/models/unsloth/gemma-4-26B-A4B-it-GGUF",
+        },
+      ],
     });
+    expect(meta["model-bad-source"]?.sources).toEqual([]);
+    expect(buildModelHomepageUrl("huggingface", "only-owner")).toBeNull();
+    expect(buildModelHomepageUrl("modelscope", "Qwen/Qwen3-8B-GGUF")).toBe(
+      "https://modelscope.cn/models/Qwen/Qwen3-8B-GGUF",
+    );
+  });
+
+  it("formats authors cleanly across same-publisher, third-party quantizer, and Community models", () => {
+    expect(resolveArtifactAuthors("Qwen", "Qwen")).toEqual({ primary: "Qwen", secondary: "" });
+    expect(resolveArtifactAuthors("Google", "Unsloth")).toEqual({
+      primary: "Google",
+      secondary: "Unsloth",
+    });
+    expect(resolveArtifactAuthors("Community", "AtomicChat")).toEqual({
+      primary: "AtomicChat",
+      secondary: "",
+    });
+    expect(
+      resolveArtifactAuthors("Google", "", [
+        {
+          platform: "huggingface",
+          repo: "mlx-community/gemma-4-31b-it-4bit",
+          url: "https://huggingface.co/mlx-community/gemma-4-31b-it-4bit",
+        },
+      ]),
+    ).toEqual({
+      primary: "Google",
+      secondary: "mlx-community",
+    });
+  });
+
+  it("matches author, repo, and platform queries without short-substring false positives", () => {
+    const hfOnlyMeta = {
+      title: "Qwen4-35B-A3B",
+      quantization: "Q4_K_M",
+      model_publisher: "Qwen",
+      artifact_publisher: "ggml-org",
+      sources: [
+        {
+          platform: "huggingface" as const,
+          repo: "ggml-org/Qwen4-35B-A3B-GGUF",
+          url: "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+        },
+      ],
+    };
+
+    expect(hasModelPlatform(hfOnlyMeta.sources, "huggingface")).toBe(true);
+    expect(hasModelPlatform(hfOnlyMeta.sources, "modelscope")).toBe(false);
+    expect(matchesArtifactSearch("ggml-org", "model-qwen4", hfOnlyMeta)).toBe(true);
+    expect(matchesArtifactSearch("hf", "model-qwen4", hfOnlyMeta)).toBe(true);
+    expect(matchesArtifactSearch("huggingface", "model-qwen4", hfOnlyMeta)).toBe(true);
+    expect(matchesArtifactSearch("modelscope", "model-qwen4", hfOnlyMeta)).toBe(false);
+    expect(matchesArtifactSearch("魔搭", "model-qwen4", hfOnlyMeta)).toBe(false);
+    expect(matchesArtifactSearch("zz", "model-qwen4", hfOnlyMeta)).toBe(false);
+  });
+
+  it("provides valid local SVG logos for both Hugging Face and ModelScope links", () => {
+    for (const [platform, src] of Object.entries(PLATFORM_LOGO_SRC)) {
+      expect(src, `${platform} logo path`).toMatch(/^\/images\/.+\.svg$/);
+      const svg = readFileSync(path.join(process.cwd(), "public", src.slice(1)), "utf8");
+      expect(svg).toContain("<svg");
+      expect(svg).toMatch(/\bviewBox=/i);
+      expect(svg).not.toMatch(/<script\b/i);
+      expect(svg).not.toMatch(/<image[^>]+https?:\/\//i);
+    }
   });
 });
 
@@ -131,28 +294,44 @@ describe("official catalog meta sha256 & browser live refresh", () => {
     expect(resolveCatalogMetaUrl("https://cdn.example.com/v2/catalog.bundle.json", "")).toBe(
       "https://cdn.example.com/v2/catalog-meta.json",
     );
-    expect(resolveCatalogMetaUrl("https://cdn.example.com/v2/catalog.bundle.json", "https://alt.example.com/meta.json")).toBe(
-      "https://alt.example.com/meta.json",
-    );
+    expect(
+      resolveCatalogMetaUrl(
+        "https://cdn.example.com/v2/catalog.bundle.json",
+        "https://alt.example.com/meta.json",
+      ),
+    ).toBe("https://alt.example.com/meta.json");
     expect(resolveCatalogMetaUrl("off", "")).toBeNull();
-    expect(resolveCatalogMetaUrl("https://updates.guoxudong.io/catalog/v1/catalog.bundle.json", "disabled")).toBeNull();
+    expect(
+      resolveCatalogMetaUrl("https://updates.guoxudong.io/catalog/v1/catalog.bundle.json", "disabled"),
+    ).toBeNull();
   });
 
   it("extracts valid 64-hex sha256 from catalog-meta.json and returns null on malformed or failed responses", async () => {
     const validSha = "A".repeat(64);
     const okFetch = vi.fn(async () => new Response(JSON.stringify({ sha256: validSha }), { status: 200 }));
     await expect(
-      fetchOfficialCatalogSha256({ metaUrl: DEFAULT_CATALOG_META_URL, fetchImpl: okFetch as unknown as typeof fetch }),
+      fetchOfficialCatalogSha256({
+        metaUrl: DEFAULT_CATALOG_META_URL,
+        fetchImpl: okFetch as unknown as typeof fetch,
+      }),
     ).resolves.toBe("a".repeat(64));
 
-    const badShaFetch = vi.fn(async () => new Response(JSON.stringify({ sha256: "not-a-sha" }), { status: 200 }));
+    const badShaFetch = vi.fn(
+      async () => new Response(JSON.stringify({ sha256: "not-a-sha" }), { status: 200 }),
+    );
     await expect(
-      fetchOfficialCatalogSha256({ metaUrl: DEFAULT_CATALOG_META_URL, fetchImpl: badShaFetch as unknown as typeof fetch }),
+      fetchOfficialCatalogSha256({
+        metaUrl: DEFAULT_CATALOG_META_URL,
+        fetchImpl: badShaFetch as unknown as typeof fetch,
+      }),
     ).resolves.toBeNull();
 
     const failFetch = vi.fn(async () => new Response("err", { status: 503 }));
     await expect(
-      fetchOfficialCatalogSha256({ metaUrl: DEFAULT_CATALOG_META_URL, fetchImpl: failFetch as unknown as typeof fetch }),
+      fetchOfficialCatalogSha256({
+        metaUrl: DEFAULT_CATALOG_META_URL,
+        fetchImpl: failFetch as unknown as typeof fetch,
+      }),
     ).resolves.toBeNull();
   });
 
@@ -172,7 +351,18 @@ describe("official catalog meta sha256 & browser live refresh", () => {
           {
             id: "qwen4",
             title: "Qwen4-35B-A3B",
-            artifacts: [{ id: "model-qwen4-test", quantization: "Q4_K_M" }],
+            publisher: "Qwen",
+            artifacts: [
+              {
+                id: "model-qwen4-test",
+                quantization: "Q4_K_M",
+                publisher: "Unsloth",
+                sources: {
+                  hf: { repo: "unsloth/Qwen4-35B-A3B-GGUF" },
+                  modelscope: { repo: "unsloth/Qwen4-35B-A3B-GGUF" },
+                },
+              },
+            ],
           },
         ],
       },
@@ -205,6 +395,7 @@ describe("official catalog meta sha256 & browser live refresh", () => {
     });
     expect(fresh?.benchmarks).toHaveLength(1);
     expect(fresh?.benchmarks[0]?.passed).toBe(120);
+    expect(fresh?.benchmarks[0]?.sources).toHaveLength(2);
     expect(fresh?.artifactMeta["model-qwen4-test"]?.title).toBe("Qwen4-35B-A3B");
 
     const corsErrorFetch = vi.fn(async () => {
@@ -217,7 +408,9 @@ describe("official catalog meta sha256 & browser live refresh", () => {
       }),
     ).resolves.toBeNull();
 
-    const emptyFetch = vi.fn(async () => new Response(JSON.stringify({ catalog: { models: [] }, evidence: {} }), { status: 200 }));
+    const emptyFetch = vi.fn(
+      async () => new Response(JSON.stringify({ catalog: { models: [] }, evidence: {} }), { status: 200 }),
+    );
     await expect(
       fetchOfficialCatalogBrowser({
         bundleUrl: "https://updates.guoxudong.io/catalog/v1/catalog.bundle.json",

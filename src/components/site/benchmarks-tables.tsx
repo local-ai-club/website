@@ -1,5 +1,9 @@
 import Link from "next/link";
 
+import {
+  ModelAuthorCell,
+  ModelHomepageCell,
+} from "@/components/site/benchmarks-model-cells";
 import type {
   PublicBenchmarkSubmission,
   PublicCommunityAggregate,
@@ -33,36 +37,6 @@ function formatHardwareFallback(hardwareClass: string): string {
     .join(" ");
 }
 
-function ModelCell({
-  artifactId,
-  title,
-  quantization,
-}: {
-  artifactId: string;
-  title?: string;
-  quantization?: string;
-}) {
-  const displayTitle = title && title !== artifactId ? title : artifactId;
-  const showSlugBelow = displayTitle !== artifactId;
-  return (
-    <td className="min-w-[230px] py-3.5 pr-4 align-top">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <span className={showSlugBelow ? "text-[15px] leading-snug text-ink" : "font-mono text-sm leading-snug text-ink"}>
-          {displayTitle}
-        </span>
-        {quantization ? (
-          <span className="bg-seal-tint/60 px-1.5 py-0.5 font-mono text-[11px] leading-none text-ink-2">
-            {quantization}
-          </span>
-        ) : null}
-      </div>
-      {showSlugBelow ? (
-        <div className="mt-1 font-mono text-[11px] text-ink-3">{artifactId}</div>
-      ) : null}
-    </td>
-  );
-}
-
 function PassRateCell({
   passRate,
   passed,
@@ -74,9 +48,9 @@ function PassRateCell({
 }) {
   const pct = passRate !== null ? Math.min(100, Math.max(0, passRate * 100)) : null;
   return (
-    <td className="w-40 whitespace-nowrap py-3.5 pr-5 text-right align-top">
+    <td className="w-36 whitespace-nowrap py-3.5 pr-4 text-right align-top">
       {pct !== null ? (
-        <div className="ml-auto w-32">
+        <div className="ml-auto w-28">
           <div className="flex items-baseline justify-end gap-1.5 font-mono tabular-nums">
             <span className="text-sm text-ink">{pct.toFixed(1)}%</span>
             {passed !== undefined && passed !== null && total !== undefined && total !== null ? (
@@ -106,7 +80,7 @@ function SpeedCell({
   rangeHint?: string | null;
 }) {
   return (
-    <td className="w-36 whitespace-nowrap py-3.5 pr-5 text-right align-top font-mono tabular-nums">
+    <td className="w-32 whitespace-nowrap py-3.5 pr-4 text-right align-top font-mono tabular-nums">
       {tps !== null ? (
         <>
           <div className="text-sm text-ink">
@@ -149,11 +123,12 @@ export function OfficialBenchmarksTable({ rows }: { rows: OfficialBenchmarkEntry
             <thead>
               <tr className="border-b border-rule-strong font-mono text-[11px] tracking-[0.12em] text-ink-3">
                 <th className="w-10 whitespace-nowrap py-2.5 pl-1 pr-3 font-normal">#</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型 / 量化</th>
+                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型 / 作者</th>
+                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型主页</th>
                 <th className="whitespace-nowrap py-2.5 pr-4 font-normal">硬件与运行环境</th>
-                <th className="w-40 whitespace-nowrap py-2.5 pr-5 text-right font-normal">通过率</th>
-                <th className="w-36 whitespace-nowrap py-2.5 pr-5 text-right font-normal">速度</th>
-                <th className="w-32 whitespace-nowrap py-2.5 pr-1 text-right font-normal">实测日期</th>
+                <th className="w-36 whitespace-nowrap py-2.5 pr-4 text-right font-normal">通过率</th>
+                <th className="w-32 whitespace-nowrap py-2.5 pr-4 text-right font-normal">速度</th>
+                <th className="w-28 whitespace-nowrap py-2.5 pr-1 text-right font-normal">实测日期</th>
               </tr>
             </thead>
             <tbody>
@@ -169,11 +144,15 @@ export function OfficialBenchmarksTable({ rows }: { rows: OfficialBenchmarkEntry
                   >
                     {formatRank(idx)}
                   </td>
-                  <ModelCell
+                  <ModelAuthorCell
                     artifactId={row.artifact_id}
                     title={row.model_title}
                     quantization={row.quantization}
+                    modelPublisher={row.model_publisher}
+                    artifactPublisher={row.artifact_publisher}
+                    sources={row.sources}
                   />
+                  <ModelHomepageCell sources={row.sources} />
                   <td className="py-3.5 pr-4 align-top">
                     <div className="whitespace-nowrap text-[13px] leading-snug text-ink-2">
                       {row.hardware_label}
@@ -191,7 +170,7 @@ export function OfficialBenchmarksTable({ rows }: { rows: OfficialBenchmarkEntry
                   </td>
                   <PassRateCell passRate={row.pass_rate} passed={row.passed} total={row.total} />
                   <SpeedCell tps={row.speed_tps} metric={row.speed_metric} />
-                  <td className="w-32 whitespace-nowrap py-3.5 pr-1 text-right align-top font-mono text-xs tabular-nums text-ink-3">
+                  <td className="w-28 whitespace-nowrap py-3.5 pr-1 text-right align-top font-mono text-xs tabular-nums text-ink-3">
                     {formatDateCell(row.measured_at)}
                   </td>
                 </tr>
@@ -227,11 +206,12 @@ export function CommunityAggregatesTable({
             <thead>
               <tr className="border-b border-rule-strong font-mono text-[11px] tracking-[0.12em] text-ink-3">
                 <th className="w-10 whitespace-nowrap py-2.5 pl-1 pr-3 font-normal">#</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型 / 量化</th>
+                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型 / 作者</th>
+                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型主页</th>
                 <th className="whitespace-nowrap py-2.5 pr-4 font-normal">硬件与运行环境</th>
-                <th className="w-40 whitespace-nowrap py-2.5 pr-5 text-right font-normal">中位通过率</th>
-                <th className="w-36 whitespace-nowrap py-2.5 pr-5 text-right font-normal">中位速度</th>
-                <th className="w-32 whitespace-nowrap py-2.5 pr-1 text-right font-normal">样本 / 贡献者</th>
+                <th className="w-36 whitespace-nowrap py-2.5 pr-4 text-right font-normal">中位通过率</th>
+                <th className="w-32 whitespace-nowrap py-2.5 pr-4 text-right font-normal">中位速度</th>
+                <th className="w-28 whitespace-nowrap py-2.5 pr-1 text-right font-normal">样本 / 贡献者</th>
               </tr>
             </thead>
             <tbody>
@@ -266,11 +246,15 @@ export function CommunityAggregatesTable({
                     >
                       {formatRank(idx)}
                     </td>
-                    <ModelCell
+                    <ModelAuthorCell
                       artifactId={row.artifact_id}
                       title={meta?.title}
                       quantization={meta?.quantization}
+                      modelPublisher={meta?.model_publisher}
+                      artifactPublisher={meta?.artifact_publisher}
+                      sources={meta?.sources}
                     />
+                    <ModelHomepageCell sources={meta?.sources} />
                     <td className="py-3.5 pr-4 align-top">
                       <div className="whitespace-nowrap text-[13px] leading-snug text-ink-2">
                         {hwDisplay}
@@ -288,7 +272,7 @@ export function CommunityAggregatesTable({
                     </td>
                     <PassRateCell passRate={row.median_pass_rate} />
                     <SpeedCell tps={row.median_tps} metric={row.speed_metric} rangeHint={rangeHint} />
-                    <td className="w-32 whitespace-nowrap py-3.5 pr-1 text-right align-top font-mono tabular-nums">
+                    <td className="w-28 whitespace-nowrap py-3.5 pr-1 text-right align-top font-mono tabular-nums">
                       <div className="text-xs text-seal">
                         n={row.sample_count} · {row.contributor_count} 人
                       </div>
@@ -328,11 +312,12 @@ export function CommunitySubmissionsTable({
             <thead>
               <tr className="border-b border-rule-strong font-mono text-[11px] tracking-[0.12em] text-ink-3">
                 <th className="w-10 whitespace-nowrap py-2.5 pl-1 pr-3 font-normal">#</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型 / 量化</th>
+                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型 / 作者</th>
+                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型主页</th>
                 <th className="whitespace-nowrap py-2.5 pr-4 font-normal">硬件与运行环境</th>
-                <th className="w-40 whitespace-nowrap py-2.5 pr-5 text-right font-normal">通过率</th>
-                <th className="w-36 whitespace-nowrap py-2.5 pr-5 text-right font-normal">速度</th>
-                <th className="w-32 whitespace-nowrap py-2.5 pr-1 text-right font-normal">贡献者 / 日期</th>
+                <th className="w-36 whitespace-nowrap py-2.5 pr-4 text-right font-normal">通过率</th>
+                <th className="w-32 whitespace-nowrap py-2.5 pr-4 text-right font-normal">速度</th>
+                <th className="w-28 whitespace-nowrap py-2.5 pr-1 text-right font-normal">贡献者 / 日期</th>
               </tr>
             </thead>
             <tbody>
@@ -350,11 +335,15 @@ export function CommunitySubmissionsTable({
                     >
                       {formatRank(idx)}
                     </td>
-                    <ModelCell
+                    <ModelAuthorCell
                       artifactId={row.artifact_id}
                       title={meta?.title}
                       quantization={meta?.quantization}
+                      modelPublisher={meta?.model_publisher}
+                      artifactPublisher={meta?.artifact_publisher}
+                      sources={meta?.sources}
                     />
+                    <ModelHomepageCell sources={meta?.sources} />
                     <td className="py-3.5 pr-4 align-top">
                       <div className="whitespace-nowrap text-[13px] leading-snug text-ink-2">
                         {row.hardware_label}
@@ -372,7 +361,7 @@ export function CommunitySubmissionsTable({
                     </td>
                     <PassRateCell passRate={row.pass_rate} passed={row.passed} total={row.total} />
                     <SpeedCell tps={row.speed_tps} metric={row.speed_metric} />
-                    <td className="w-32 whitespace-nowrap py-3.5 pr-1 text-right align-top font-mono tabular-nums">
+                    <td className="w-28 whitespace-nowrap py-3.5 pr-1 text-right align-top font-mono tabular-nums">
                       <div className="text-xs">
                         {row.submitter_login ? (
                           <Link
