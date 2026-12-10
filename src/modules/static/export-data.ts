@@ -324,6 +324,7 @@ export async function exportStaticArtifacts(
   };
   const meta: StaticSiteMeta = {
     contentHash: fingerprint.hash,
+    officialCatalogSha256: fingerprint.officialCatalogSha256,
     generatedAt: new Date().toISOString(),
     counts: fingerprint.counts,
   };

@@ -15,9 +15,11 @@ import type {
   PublicBenchmarkSubmission,
   PublicCommunityAggregate,
 } from "@/modules/community/contracts";
-import type {
-  CatalogArtifactMeta,
-  OfficialBenchmarkEntry,
+import {
+  fetchOfficialCatalogBrowser,
+  type CatalogArtifactMeta,
+  type OfficialBenchmarkEntry,
+  type OfficialCatalogData,
 } from "@/modules/community/official-catalog";
 
 type SourceFilter = "all" | "official" | "community";
@@ -61,6 +63,7 @@ export function BenchmarksView({
 }: BenchmarksViewProps) {
   const configured = isSupabaseBrowserConfigured();
   const [loading, setLoading] = useState(configured);
+  const [refreshedCatalog, setRefreshedCatalog] = useState<OfficialCatalogData | null>(null);
   const [aggregates, setAggregates] = useState<PublicCommunityAggregate[]>([]);
   const [submissions, setSubmissions] = useState<PublicBenchmarkSubmission[]>([]);
   const [query, setQuery] = useState("");
@@ -69,6 +72,20 @@ export function BenchmarksView({
   const [hardwareFilter, setHardwareFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<SortKey>("pass_rate");
   const [error, setError] = useState<string | null>(null);
+
+  const activeOfficialBenchmarks = refreshedCatalog?.benchmarks ?? officialBenchmarks;
+  const activeArtifactMeta = refreshedCatalog?.artifactMeta ?? artifactMeta;
+
+  useEffect(() => {
+    let active = true;
+    void fetchOfficialCatalogBrowser().then((fresh) => {
+      if (!active || !fresh) return;
+      setRefreshedCatalog(fresh);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!configured) {
@@ -94,8 +111,8 @@ export function BenchmarksView({
   }, [configured]);
 
   const mergedArtifactMeta = useMemo(() => {
-    const map: Record<string, CatalogArtifactMeta> = { ...artifactMeta };
-    for (const row of officialBenchmarks) {
+    const map: Record<string, CatalogArtifactMeta> = { ...activeArtifactMeta };
+    for (const row of activeOfficialBenchmarks) {
       if (row.artifact_id && !map[row.artifact_id]) {
         map[row.artifact_id] = {
           title: row.model_title || row.artifact_id,
@@ -104,7 +121,7 @@ export function BenchmarksView({
       }
     }
     return map;
-  }, [artifactMeta, officialBenchmarks]);
+  }, [activeArtifactMeta, activeOfficialBenchmarks]);
 
   const artifactTitleMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -118,7 +135,7 @@ export function BenchmarksView({
     const aliasToCanonical = new Map<string, string>();
     const byKey = new Map<string, string>();
     const labelByClass: Record<string, string> = {};
-    for (const row of officialBenchmarks) {
+    for (const row of activeOfficialBenchmarks) {
       if (row.hardware_label) {
         const key = normalizeHardwareKey(row.hardware_label);
         byKey.set(key, row.hardware_label);
@@ -158,11 +175,11 @@ export function BenchmarksView({
       .map(([key, label]) => ({ key, label }))
       .sort((a, b) => a.label.localeCompare(b.label));
     return { hardwareOptions: options, canonicalHardwareKey: resolveKey, hardwareLabelByClass: labelByClass };
-  }, [officialBenchmarks, submissions, aggregates]);
+  }, [activeOfficialBenchmarks, submissions, aggregates]);
 
   const filteredOfficial = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matched = officialBenchmarks.filter((row) => {
+    const matched = activeOfficialBenchmarks.filter((row) => {
       if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
       if (hardwareFilter !== "all" && canonicalHardwareKey(row.hardware_label) !== hardwareFilter) {
         return false;
@@ -185,7 +202,7 @@ export function BenchmarksView({
         { passRate: b.pass_rate, speed: b.speed_tps, date: b.measured_at },
       ),
     );
-  }, [officialBenchmarks, canonicalHardwareKey, query, reasoningFilter, hardwareFilter, sortBy]);
+  }, [activeOfficialBenchmarks, canonicalHardwareKey, query, reasoningFilter, hardwareFilter, sortBy]);
 
   const filteredAggs = useMemo(() => {
     const q = query.trim().toLowerCase();

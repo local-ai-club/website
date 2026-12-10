@@ -1,5 +1,14 @@
 export const DEFAULT_CATALOG_BUNDLE_URL =
   "https://updates.guoxudong.io/catalog/v1/catalog.bundle.json";
+export const DEFAULT_CATALOG_META_URL =
+  "https://updates.guoxudong.io/catalog/v1/catalog-meta.json";
+
+const SHA256_HEX = /^[0-9a-f]{64}$/i;
+
+export interface OfficialCatalogData {
+  benchmarks: OfficialBenchmarkEntry[];
+  artifactMeta: Record<string, CatalogArtifactMeta>;
+}
 
 export interface CatalogArtifactMeta {
   title: string;
@@ -154,10 +163,56 @@ export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry
   });
 }
 
-export async function fetchOfficialCatalogData(): Promise<{
-  benchmarks: OfficialBenchmarkEntry[];
-  artifactMeta: Record<string, CatalogArtifactMeta>;
-}> {
+export function resolveCatalogMetaUrl(
+  bundleUrl = process.env.INFERYARD_CATALOG_BUNDLE_URL ?? DEFAULT_CATALOG_BUNDLE_URL,
+  explicitMetaUrl = process.env.INFERYARD_CATALOG_META_URL,
+): string | null {
+  const explicit = explicitMetaUrl?.trim();
+  if (explicit) {
+    return explicit === "off" || explicit === "disabled" ? null : explicit;
+  }
+  const normalized = bundleUrl.trim();
+  if (!normalized || normalized === "off" || normalized === "disabled") {
+    return null;
+  }
+  if (normalized.endsWith("/catalog.bundle.json")) {
+    return `${normalized.slice(0, -"/catalog.bundle.json".length)}/catalog-meta.json`;
+  }
+  return DEFAULT_CATALOG_META_URL;
+}
+
+export async function fetchOfficialCatalogSha256(options?: {
+  metaUrl?: string | null;
+  fetchImpl?: typeof fetch;
+}): Promise<string | null> {
+  const url =
+    options && "metaUrl" in options ? options.metaUrl : resolveCatalogMetaUrl();
+  if (!url) return null;
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetchFn(url, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "InferYard-Website/1",
+      },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { sha256?: unknown };
+    return typeof data.sha256 === "string" && SHA256_HEX.test(data.sha256)
+      ? data.sha256.toLowerCase()
+      : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchOfficialCatalogData(): Promise<OfficialCatalogData> {
   const url = (process.env.INFERYARD_CATALOG_BUNDLE_URL ?? DEFAULT_CATALOG_BUNDLE_URL).trim();
   if (!url || url === "off" || url === "disabled") {
     return { benchmarks: [], artifactMeta: {} };
@@ -181,6 +236,43 @@ export async function fetchOfficialCatalogData(): Promise<{
     };
   } catch {
     return { benchmarks: [], artifactMeta: {} };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchOfficialCatalogBrowser(options?: {
+  bundleUrl?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<OfficialCatalogData | null> {
+  const url = (
+    options?.bundleUrl ??
+    process.env.NEXT_PUBLIC_INFERYARD_CATALOG_BUNDLE_URL ??
+    DEFAULT_CATALOG_BUNDLE_URL
+  ).trim();
+  if (!url || url === "off" || url === "disabled") {
+    return null;
+  }
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    // Keep as a CORS simple request (no custom headers) to avoid OPTIONS preflight against R2.
+    const res = await fetchFn(url, {
+      mode: "cors",
+      credentials: "omit",
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    const benchmarks = parseOfficialCatalogBundle(data);
+    const artifactMeta = parseOfficialCatalogMeta(data);
+    if (benchmarks.length === 0 && Object.keys(artifactMeta).length === 0) {
+      return null;
+    }
+    return { benchmarks, artifactMeta };
+  } catch {
+    return null;
   } finally {
     clearTimeout(timer);
   }

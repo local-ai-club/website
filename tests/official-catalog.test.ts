@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
+  DEFAULT_CATALOG_META_URL,
+  fetchOfficialCatalogBrowser,
+  fetchOfficialCatalogSha256,
   parseOfficialCatalogBundle,
   parseOfficialCatalogMeta,
+  resolveCatalogMetaUrl,
 } from "@/modules/community/official-catalog";
+import { hashPublicContentPayload } from "@/modules/static/public-hash";
 
 describe("parseOfficialCatalogBundle", () => {
   it("extracts official evidence with model metadata and sorts by pass_rate then speed", () => {
@@ -115,5 +120,109 @@ describe("parseOfficialCatalogBundle", () => {
       title: "SmolLM2-135M",
       quantization: "Q4_K_M",
     });
+  });
+});
+
+describe("official catalog meta sha256 & browser live refresh", () => {
+  it("resolves catalog-meta.json URL from bundle URL, explicit override, or disabled values", () => {
+    expect(resolveCatalogMetaUrl("https://updates.guoxudong.io/catalog/v1/catalog.bundle.json", "")).toBe(
+      DEFAULT_CATALOG_META_URL,
+    );
+    expect(resolveCatalogMetaUrl("https://cdn.example.com/v2/catalog.bundle.json", "")).toBe(
+      "https://cdn.example.com/v2/catalog-meta.json",
+    );
+    expect(resolveCatalogMetaUrl("https://cdn.example.com/v2/catalog.bundle.json", "https://alt.example.com/meta.json")).toBe(
+      "https://alt.example.com/meta.json",
+    );
+    expect(resolveCatalogMetaUrl("off", "")).toBeNull();
+    expect(resolveCatalogMetaUrl("https://updates.guoxudong.io/catalog/v1/catalog.bundle.json", "disabled")).toBeNull();
+  });
+
+  it("extracts valid 64-hex sha256 from catalog-meta.json and returns null on malformed or failed responses", async () => {
+    const validSha = "A".repeat(64);
+    const okFetch = vi.fn(async () => new Response(JSON.stringify({ sha256: validSha }), { status: 200 }));
+    await expect(
+      fetchOfficialCatalogSha256({ metaUrl: DEFAULT_CATALOG_META_URL, fetchImpl: okFetch as unknown as typeof fetch }),
+    ).resolves.toBe("a".repeat(64));
+
+    const badShaFetch = vi.fn(async () => new Response(JSON.stringify({ sha256: "not-a-sha" }), { status: 200 }));
+    await expect(
+      fetchOfficialCatalogSha256({ metaUrl: DEFAULT_CATALOG_META_URL, fetchImpl: badShaFetch as unknown as typeof fetch }),
+    ).resolves.toBeNull();
+
+    const failFetch = vi.fn(async () => new Response("err", { status: 503 }));
+    await expect(
+      fetchOfficialCatalogSha256({ metaUrl: DEFAULT_CATALOG_META_URL, fetchImpl: failFetch as unknown as typeof fetch }),
+    ).resolves.toBeNull();
+  });
+
+  it("changes public content fingerprint when officialCatalogSha256 changes", () => {
+    const base = { tools: [], topics: [], posts: [], feedItems: [] };
+    const hashA = hashPublicContentPayload({ ...base, officialCatalogSha256: "a".repeat(64) });
+    const hashB = hashPublicContentPayload({ ...base, officialCatalogSha256: "b".repeat(64) });
+    const hashNull = hashPublicContentPayload({ ...base, officialCatalogSha256: null });
+    expect(hashA).not.toBe(hashB);
+    expect(hashA).not.toBe(hashNull);
+  });
+
+  it("fetches R2 bundle as a CORS simple request and degrades gracefully on error or empty payload", async () => {
+    const bundle = {
+      catalog: {
+        models: [
+          {
+            id: "qwen4",
+            title: "Qwen4-35B-A3B",
+            artifacts: [{ id: "model-qwen4-test", quantization: "Q4_K_M" }],
+          },
+        ],
+      },
+      evidence: {
+        "model-qwen4-test": [
+          {
+            engine: "llama-cpp",
+            backends: ["metal"],
+            suite: "zh-core",
+            reasoning_mode: "on",
+            passed: 120,
+            total: 120,
+            speed_tps: 54.9,
+            hardware_label: "Apple M5 Pro 64GB",
+            measured_at: "2026-12-10T10:13:31Z",
+          },
+        ],
+      },
+    };
+    const okFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.mode).toBe("cors");
+      expect(init?.credentials).toBe("omit");
+      expect(init?.headers).toBeUndefined();
+      return new Response(JSON.stringify(bundle), { status: 200 });
+    });
+
+    const fresh = await fetchOfficialCatalogBrowser({
+      bundleUrl: "https://updates.guoxudong.io/catalog/v1/catalog.bundle.json",
+      fetchImpl: okFetch as unknown as typeof fetch,
+    });
+    expect(fresh?.benchmarks).toHaveLength(1);
+    expect(fresh?.benchmarks[0]?.passed).toBe(120);
+    expect(fresh?.artifactMeta["model-qwen4-test"]?.title).toBe("Qwen4-35B-A3B");
+
+    const corsErrorFetch = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(
+      fetchOfficialCatalogBrowser({
+        bundleUrl: "https://updates.guoxudong.io/catalog/v1/catalog.bundle.json",
+        fetchImpl: corsErrorFetch as unknown as typeof fetch,
+      }),
+    ).resolves.toBeNull();
+
+    const emptyFetch = vi.fn(async () => new Response(JSON.stringify({ catalog: { models: [] }, evidence: {} }), { status: 200 }));
+    await expect(
+      fetchOfficialCatalogBrowser({
+        bundleUrl: "https://updates.guoxudong.io/catalog/v1/catalog.bundle.json",
+        fetchImpl: emptyFetch as unknown as typeof fetch,
+      }),
+    ).resolves.toBeNull();
   });
 });
