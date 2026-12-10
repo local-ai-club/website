@@ -96,7 +96,8 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
     return map;
   }, [officialBenchmarks]);
 
-  const hardwareOptions = useMemo(() => {
+  const { hardwareOptions, canonicalHardwareKey } = useMemo(() => {
+    const aliasToCanonical = new Map<string, string>();
     const byKey = new Map<string, string>();
     for (const row of officialBenchmarks) {
       if (row.hardware_label) {
@@ -104,26 +105,39 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
       }
     }
     for (const row of submissions) {
-      if (row.hardware_label) {
-        const k = normalizeHardwareKey(row.hardware_label);
-        if (!byKey.has(k)) byKey.set(k, row.hardware_label);
+      const labelKey = row.hardware_label ? normalizeHardwareKey(row.hardware_label) : "";
+      const canonical = labelKey || normalizeHardwareKey(row.hardware_class);
+      if (row.hardware_class && canonical) {
+        aliasToCanonical.set(row.hardware_class, canonical);
+        aliasToCanonical.set(normalizeHardwareKey(row.hardware_class), canonical);
+      }
+      if (canonical && !byKey.has(canonical)) {
+        byKey.set(canonical, row.hardware_label || row.hardware_class);
       }
     }
+    const resolveKey = (raw: string): string =>
+      aliasToCanonical.get(raw) ??
+      aliasToCanonical.get(normalizeHardwareKey(raw)) ??
+      normalizeHardwareKey(raw);
     for (const row of aggregates) {
-      if (row.hardware_class && !byKey.has(row.hardware_class)) {
-        byKey.set(row.hardware_class, row.hardware_class);
+      if (row.hardware_class) {
+        const canonical = resolveKey(row.hardware_class);
+        if (!byKey.has(canonical)) {
+          byKey.set(canonical, row.hardware_class);
+        }
       }
     }
-    return Array.from(byKey.entries())
+    const options = Array.from(byKey.entries())
       .map(([key, label]) => ({ key, label }))
       .sort((a, b) => a.label.localeCompare(b.label));
+    return { hardwareOptions: options, canonicalHardwareKey: resolveKey };
   }, [officialBenchmarks, submissions, aggregates]);
 
   const filteredOfficial = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matched = officialBenchmarks.filter((row) => {
       if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
-      if (hardwareFilter !== "all" && normalizeHardwareKey(row.hardware_label) !== hardwareFilter) {
+      if (hardwareFilter !== "all" && canonicalHardwareKey(row.hardware_label) !== hardwareFilter) {
         return false;
       }
       if (!q) return true;
@@ -144,13 +158,15 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
         { passRate: b.pass_rate, speed: b.speed_tps, date: b.measured_at },
       ),
     );
-  }, [officialBenchmarks, query, reasoningFilter, hardwareFilter, sortBy]);
+  }, [officialBenchmarks, canonicalHardwareKey, query, reasoningFilter, hardwareFilter, sortBy]);
 
   const filteredAggs = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matched = aggregates.filter((row) => {
       if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
-      if (hardwareFilter !== "all" && row.hardware_class !== hardwareFilter) return false;
+      if (hardwareFilter !== "all" && canonicalHardwareKey(row.hardware_class) !== hardwareFilter) {
+        return false;
+      }
       if (!q) return true;
       const title = artifactTitleMap.get(row.artifact_id) ?? "";
       return (
@@ -169,13 +185,16 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
         { passRate: b.median_pass_rate, speed: b.median_tps, date: b.updated_at },
       ),
     );
-  }, [aggregates, artifactTitleMap, query, reasoningFilter, hardwareFilter, sortBy]);
+  }, [aggregates, artifactTitleMap, canonicalHardwareKey, query, reasoningFilter, hardwareFilter, sortBy]);
 
   const filteredSubs = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matched = submissions.filter((row) => {
       if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
-      if (hardwareFilter !== "all" && normalizeHardwareKey(row.hardware_label) !== hardwareFilter) {
+      if (
+        hardwareFilter !== "all" &&
+        canonicalHardwareKey(row.hardware_label || row.hardware_class) !== hardwareFilter
+      ) {
         return false;
       }
       if (!q) return true;
@@ -196,7 +215,7 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
         { passRate: b.pass_rate, speed: b.speed_tps, date: b.verified_at || b.created_at },
       ),
     );
-  }, [submissions, artifactTitleMap, query, reasoningFilter, hardwareFilter, sortBy]);
+  }, [submissions, artifactTitleMap, canonicalHardwareKey, query, reasoningFilter, hardwareFilter, sortBy]);
 
   const showOfficial = sourceFilter === "all" || sourceFilter === "official";
   const showCommunity = sourceFilter === "all" || sourceFilter === "community";
@@ -212,7 +231,7 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
     for (const row of officialVisible) {
       const modelKey = row.model_title || row.artifact_id;
       models.add(modelKey);
-      if (row.hardware_label) visibleHw.add(normalizeHardwareKey(row.hardware_label));
+      if (row.hardware_label) visibleHw.add(canonicalHardwareKey(row.hardware_label));
       if (row.pass_rate !== null && (!bestPass || row.pass_rate > bestPass.rate)) {
         bestPass = { rate: row.pass_rate, label: modelKey };
       }
@@ -223,7 +242,9 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
     for (const row of communityVisible) {
       const modelKey = artifactTitleMap.get(row.artifact_id) ?? row.artifact_id;
       models.add(modelKey);
-      if (row.hardware_label) visibleHw.add(normalizeHardwareKey(row.hardware_label));
+      if (row.hardware_label || row.hardware_class) {
+        visibleHw.add(canonicalHardwareKey(row.hardware_label || row.hardware_class));
+      }
       if (row.pass_rate !== null && (!bestPass || row.pass_rate > bestPass.rate)) {
         bestPass = { rate: row.pass_rate, label: modelKey };
       }
@@ -240,7 +261,7 @@ export function BenchmarksView({ officialBenchmarks = [] }: BenchmarksViewProps)
       bestPass,
       bestSpeed,
     };
-  }, [showOfficial, showCommunity, filteredOfficial, filteredSubs, artifactTitleMap]);
+  }, [showOfficial, showCommunity, filteredOfficial, filteredSubs, artifactTitleMap, canonicalHardwareKey]);
 
   const hasFilters =
     query.trim() !== "" ||
