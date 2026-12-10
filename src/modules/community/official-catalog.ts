@@ -1,12 +1,6 @@
 export const DEFAULT_CATALOG_BUNDLE_URL =
   "https://updates.guoxudong.io/catalog/v1/catalog.bundle.json";
 
-const EXCLUDED_LEADERBOARD_ARTIFACTS = new Set(["model-smollm2-135m"]);
-
-export function isExcludedLeaderboardArtifact(artifactId: string): boolean {
-  return EXCLUDED_LEADERBOARD_ARTIFACTS.has(artifactId.trim().toLowerCase());
-}
-
 export interface OfficialBenchmarkEntry {
   id: string;
   artifact_id: string;
@@ -96,7 +90,7 @@ export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry
 
   const rows: OfficialBenchmarkEntry[] = [];
   for (const [artifactId, rawList] of Object.entries(evidence as Record<string, unknown>)) {
-    if (!Array.isArray(rawList) || isExcludedLeaderboardArtifact(artifactId)) continue;
+    if (!Array.isArray(rawList)) continue;
     const info = artifactMeta.get(artifactId) ?? { title: artifactId, quantization: "" };
     rawList.forEach((rawItem, idx) => {
       if (!rawItem || typeof rawItem !== "object") return;
