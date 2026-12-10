@@ -114,6 +114,7 @@ export interface PublicBenchmarkSubmission {
   visibility: SubmissionVisibility;
   submitter_login: string | null;
   submitter_avatar_url: string | null;
+  verified_at: string;
   created_at: string;
 }
 

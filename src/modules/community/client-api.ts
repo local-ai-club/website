@@ -141,7 +141,7 @@ export async function fetchPublicUserSubmissions(login: string): Promise<PublicB
   const { data, error } = await client
     .from("public_benchmark_submissions")
     .select(
-      "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, created_at",
+      "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, verified_at, created_at",
     )
     .eq("visibility", "public")
     .eq("submitter_login", login.trim())
@@ -168,9 +168,9 @@ export async function fetchPublicBenchmarks(): Promise<{
     client
       .from("public_benchmark_submissions")
       .select(
-        "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, created_at",
+        "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, verified_at, created_at",
       )
-      .order("created_at", { ascending: false })
+      .order("verified_at", { ascending: false })
       .limit(200),
   ]);
   if (aggRes.error) throw new Error(aggRes.error.message);

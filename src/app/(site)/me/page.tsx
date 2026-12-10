@@ -12,8 +12,7 @@ export default function MePage() {
   return (
     <section className="page-container py-10 lg:py-14">
       <header className="mb-8 border-b border-rule-strong pb-5">
-        <p className="font-mono text-xs tracking-[0.12em] text-seal uppercase">MY WORKSPACE</p>
-        <h1 className="mt-2 text-2xl font-normal tracking-[-0.02em] text-ink lg:text-3xl">
+        <h1 className="text-2xl font-normal tracking-[-0.02em] text-ink lg:text-3xl">
           我的空间与测评提交
         </h1>
       </header>

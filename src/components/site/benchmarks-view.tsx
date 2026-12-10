@@ -231,7 +231,7 @@ export function BenchmarksView() {
                           )}
                         </td>
                         <td className="py-3 font-mono text-xs text-ink-3">
-                          核实 {row.created_at.slice(0, 10)}
+                          核实 {(row.verified_at || row.created_at).slice(0, 10)}
                         </td>
                       </tr>
                     ))}

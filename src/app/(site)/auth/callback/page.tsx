@@ -21,7 +21,15 @@ function AuthCallbackInner() {
     }
 
     const nextRaw = searchParams.get("next") || "/me";
-    const safeNext = nextRaw.startsWith("/") && !nextRaw.startsWith("//") ? nextRaw : "/me";
+    let safeNext = "/me";
+    try {
+      const parsed = new URL(nextRaw, window.location.origin);
+      if (parsed.origin === window.location.origin && parsed.pathname.startsWith("/")) {
+        safeNext = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      }
+    } catch {
+      safeNext = "/me";
+    }
     const code = searchParams.get("code");
 
     let cancelled = false;

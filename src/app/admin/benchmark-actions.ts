@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import { benchmarkSubmissions, getDatabase, userProfiles } from "@/db";
@@ -27,7 +27,12 @@ export async function approveBenchmarkSubmissionAction(formData: FormData): Prom
       reviewedAt: now,
       updatedAt: now,
     })
-    .where(eq(benchmarkSubmissions.id, id));
+    .where(
+      and(
+        eq(benchmarkSubmissions.id, id),
+        inArray(benchmarkSubmissions.status, ["pending", "rejected"]),
+      ),
+    );
 
   revalidatePath("/admin/benchmarks");
 }
@@ -50,7 +55,12 @@ export async function rejectBenchmarkSubmissionAction(formData: FormData): Promi
       reviewedAt: now,
       updatedAt: now,
     })
-    .where(eq(benchmarkSubmissions.id, id));
+    .where(
+      and(
+        eq(benchmarkSubmissions.id, id),
+        inArray(benchmarkSubmissions.status, ["pending", "approved"]),
+      ),
+    );
 
   revalidatePath("/admin/benchmarks");
 }

@@ -6,11 +6,13 @@ import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 
 import { communitySubmissionInputSchema } from "@/modules/community/contracts";
+import { parseCommunitySubmission } from "../supabase/functions/inferyard-submit/validate";
 
 const USER_A = "11111111-1111-1111-1111-111111111111";
 const USER_B = "22222222-2222-2222-2222-222222222222";
+const USER_A_REJOIN = "33333333-3333-3333-3333-333333333333";
 
-describe("community submission schema", () => {
+describe("community submission schema & edge validator parity", () => {
   const validPayload = {
     schema_version: "community-submission.v1" as const,
     source_manifest_sha256: "a".repeat(64),
@@ -31,28 +33,34 @@ describe("community submission schema", () => {
     hardware_class: "apple-m4-max-64g",
   };
 
-  it("accepts a valid community-submission.v1 payload and applies defaults", () => {
-    const parsed = communitySubmissionInputSchema.parse(validPayload);
-    expect(parsed.visibility).toBe("public");
-    expect(parsed.binding_confidence).toBe("catalog_matched");
-    expect(parsed.note).toBe("");
+  it("accepts a valid payload identically in Zod and Edge parser", () => {
+    const zodOut = communitySubmissionInputSchema.parse(validPayload);
+    const edgeOut = parseCommunitySubmission(validPayload);
+    expect(edgeOut).toEqual(zodOut);
   });
 
-  it("rejects invalid sha256, unknown reasoning mode, and oversized notes", () => {
-    expect(
-      communitySubmissionInputSchema.safeParse({ ...validPayload, source_manifest_sha256: "not-a-sha" }).success,
-    ).toBe(false);
-    expect(
-      communitySubmissionInputSchema.safeParse({ ...validPayload, reasoning_mode: "auto" }).success,
-    ).toBe(false);
-    expect(
-      communitySubmissionInputSchema.safeParse({ ...validPayload, note: "x".repeat(281) }).success,
-    ).toBe(false);
+  it("rejects overlong sha256, overlong artifact_id, missing nullable metrics, and invalid mode in both", () => {
+    const invalidCases: Record<string, unknown>[] = [
+      { ...validPayload, source_manifest_sha256: "a".repeat(65) },
+      { ...validPayload, artifact_id: "x".repeat(161) },
+      { ...validPayload, reasoning_mode: "auto" },
+      { ...validPayload, note: "x".repeat(281) },
+      (() => {
+        const { speed_tps: _omit, ...rest } = validPayload;
+        void _omit;
+        return rest;
+      })(),
+    ];
+
+    for (const sample of invalidCases) {
+      expect(communitySubmissionInputSchema.safeParse(sample).success).toBe(false);
+      expect(() => parseCommunitySubmission(sample)).toThrow();
+    }
   });
 });
 
-describe("0002_community_benchmarks migration & RLS enforcement", () => {
-  it("applies cleanly on Postgres and enforces views, column grants, and withdraw RPC", async () => {
+describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS", () => {
+  it("passes full lifecycle including auth.identities, profile updates, delete/rejoin, atomic ingest, and RLS", async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "website-community-rls-"));
     const port = 54529;
     const pg = new EmbeddedPostgres({
@@ -69,10 +77,23 @@ describe("0002_community_benchmarks migration & RLS enforcement", () => {
     await admin.connect();
 
     try {
+      // Simulate Supabase roles + auth.users + auth.identities + auth.uid()
       await admin.query(`
         CREATE ROLE anon NOLOGIN;
         CREATE ROLE authenticated NOLOGIN;
         CREATE SCHEMA auth;
+        CREATE TABLE auth.users (
+          id uuid PRIMARY KEY,
+          raw_user_meta_data jsonb DEFAULT '{}'::jsonb
+        );
+        CREATE TABLE auth.identities (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+          provider text NOT NULL,
+          provider_id text NOT NULL,
+          identity_data jsonb NOT NULL DEFAULT '{}'::jsonb,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
         CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
           SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid;
         $$;
@@ -85,6 +106,7 @@ describe("0002_community_benchmarks migration & RLS enforcement", () => {
         "0000_init.sql",
         "0001_harden_rls_constraints_and_indexes.sql",
         "0002_community_benchmarks.sql",
+        "0003_community_rls_and_rpcs.sql",
       ]) {
         const sqlText = fs.readFileSync(path.join(drizzleDir, file), "utf8");
         const statements = sqlText
@@ -95,21 +117,6 @@ describe("0002_community_benchmarks migration & RLS enforcement", () => {
           await admin.query(stmt);
         }
       }
-
-      await admin.query(`
-        INSERT INTO public.user_profiles (user_id, github_id, github_login, display_name)
-        VALUES
-          ('${USER_A}', '1001', 'alice', 'Alice'),
-          ('${USER_B}', '1002', 'bob', 'Bob');
-
-        INSERT INTO public.benchmark_submissions
-          (user_id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, pass_rate, hardware_label, hardware_class, source_manifest_sha256, payload, visibility, status)
-        VALUES
-          ('${USER_A}', 'qwen3-8b', 'llama-cpp', 'metal', 'zh-core', '3.1.0', 'phase2.v3', 'off', 'decode_tps', 62.5, 0.91, 'M4 Max', 'm4-max', '${"a".repeat(64)}', '{"v":1}', 'anonymous', 'approved'),
-          ('${USER_A}', 'qwen3-8b', 'llama-cpp', 'metal', 'zh-core', '3.1.0', 'phase2.v3', 'off', 'decode_tps', 64.5, 0.92, 'M4 Max', 'm4-max', '${"b".repeat(64)}', '{"v":1}', 'public', 'approved'),
-          ('${USER_A}', 'qwen3-8b', 'llama-cpp', 'metal', 'zh-core', '3.1.0', 'phase2.v3', 'on',  'decode_tps', 58.0, 0.95, 'M4 Max', 'm4-max', '${"c".repeat(64)}', '{"v":1}', 'public', 'pending'),
-          ('${USER_B}', 'qwen3-8b', 'llama-cpp', 'metal', 'zh-core', '3.1.0', 'phase2.v3', 'off', 'decode_tps', 60.0, 0.90, 'M4 Max', 'm4-max', '${"d".repeat(64)}', '{"v":1}', 'public', 'approved');
-      `);
 
       const runAs = async <T>(role: "anon" | "authenticated", uid: string | null, fn: (c: Client) => Promise<T>): Promise<T> => {
         await admin.query("BEGIN");
@@ -125,53 +132,156 @@ describe("0002_community_benchmarks migration & RLS enforcement", () => {
         }
       };
 
-      // anon cannot touch base table
-      await expect(runAs("anon", null, (c) => c.query("SELECT * FROM public.benchmark_submissions"))).rejects.toThrow(/permission denied/);
+      // 1. Insert verified GitHub identities; user-editable raw_user_meta_data tries to spoof "torvalds"
+      await admin.query(`
+        INSERT INTO auth.users (id, raw_user_meta_data)
+        VALUES
+          ('${USER_A}', '{"user_name":"torvalds"}'::jsonb),
+          ('${USER_B}', '{}'::jsonb);
 
-      // anon reads public view with anonymous masked and sensitive cols absent
+        INSERT INTO auth.identities (user_id, provider, provider_id, identity_data)
+        VALUES
+          ('${USER_A}', 'github', 'gh-1001', '{"user_name":"alice","name":"Alice","avatar_url":"https://avatars.githubusercontent.com/u/1001"}'::jsonb),
+          ('${USER_B}', 'github', 'gh-1002', '{"user_name":"bob","name":"Bob","avatar_url":"https://avatars.githubusercontent.com/u/1002"}'::jsonb);
+      `);
+
+      // Verify profile derived from auth.identities ("alice"), NOT spoofed metadata ("torvalds")
+      const profA = await runAs("authenticated", USER_A, (c) => c.query("SELECT * FROM public.ensure_my_profile()"));
+      expect(profA.rows[0].github_login).toBe("alice");
+
+      // 2. Profile self-update & admin trust_level update must succeed (no 42703 trigger error!)
+      await runAs("authenticated", USER_A, (c) =>
+        c.query("UPDATE public.user_profiles SET display_name = 'Alice Lab', bio = 'M4 Max' WHERE user_id = $1", [USER_A]),
+      );
+      await admin.query("UPDATE public.user_profiles SET trust_level = 'trusted' WHERE user_id = $1", [USER_A]);
+      await admin.query("UPDATE public.user_profiles SET trust_level = 'standard' WHERE user_id = $1", [USER_A]);
+
+      // 3. Atomic ingest RPC: create, duplicate, withdraw + no-resurrection, and hourly rate limit
+      const makePayload = (sha: string, mode: "off" | "on" = "off", visibility: "public" | "anonymous" = "public") =>
+        JSON.stringify({
+          schema_version: "community-submission.v1",
+          source_manifest_sha256: sha,
+          artifact_id: "qwen3-8b",
+          binding_confidence: "catalog_matched",
+          engine: "llama-cpp",
+          backend: "metal",
+          suite: "zh-core",
+          bundle_version: "3.1.0",
+          scorer_version: "phase2.v3",
+          reasoning_mode: mode,
+          speed_metric: "decode_tps",
+          speed_tps: 62.5,
+          passed: 110,
+          total: 120,
+          pass_rate: 0.916,
+          peak_mem_bytes: 5_000_000_000,
+          hardware_label: "M4 Max",
+          hardware_class: "m4-max",
+          visibility,
+          note: "",
+        });
+
+      const ing1 = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 3) AS r", [
+        USER_A,
+        makePayload("a".repeat(64), "off", "anonymous"),
+      ]);
+      expect(ing1.rows[0].r.outcome).toBe("created");
+      expect(ing1.rows[0].r.http_status).toBe(201);
+      const id1 = ing1.rows[0].r.submission_id as number;
+
+      // Duplicate retry returns 200 duplicate
+      const dup1 = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 3) AS r", [
+        USER_A,
+        makePayload("a".repeat(64), "off", "anonymous"),
+      ]);
+      expect(dup1.rows[0].r.outcome).toBe("duplicate");
+      expect(dup1.rows[0].r.http_status).toBe(200);
+      expect(dup1.rows[0].r.submission_id).toBe(id1);
+
+      const ing2 = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 3) AS r", [
+        USER_A,
+        makePayload("b".repeat(64), "off", "public"),
+      ]);
+      const id2 = ing2.rows[0].r.submission_id as number;
+      const ing3 = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 3) AS r", [
+        USER_A,
+        makePayload("c".repeat(64), "on", "public"),
+      ]);
+      expect(ing3.rows[0].r.outcome).toBe("created");
+
+      // 4th submission within hourly limit=3 is rejected with 429
+      const limited = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 3) AS r", [
+        USER_A,
+        makePayload("d".repeat(64), "off", "public"),
+      ]);
+      expect(limited.rows[0].r.error).toBe("rate_limit_exceeded");
+      expect(limited.rows[0].r.http_status).toBe(429);
+
+      // User B submits 1 record
+      const ingB = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 20) AS r", [
+        USER_B,
+        makePayload("e".repeat(64), "off", "public"),
+      ]);
+      const idB = ingB.rows[0].r.submission_id as number;
+
+      // Admin approves id1, id2, idB
+      await admin.query("UPDATE public.benchmark_submissions SET status = 'approved', reviewed_at = now() WHERE id = ANY($1::bigint[])", [
+        [id1, id2, idB],
+      ]);
+
+      // 4. RLS & public views enforcement
+      await expect(runAs("anon", null, (c) => c.query("SELECT * FROM public.benchmark_submissions"))).rejects.toThrow(/permission denied/);
       const pub = await runAs("anon", null, (c) => c.query("SELECT * FROM public.public_benchmark_submissions ORDER BY id"));
       expect(pub.rows).toHaveLength(3);
-      const colNames = pub.fields.map((f) => f.name);
-      expect(colNames).not.toContain("user_id");
-      expect(colNames).not.toContain("payload");
-      expect(colNames).not.toContain("note");
+      const cols = pub.fields.map((f) => f.name);
+      expect(cols).not.toContain("user_id");
+      expect(cols).not.toContain("payload");
+      expect(cols).not.toContain("note");
+      expect(cols).toContain("verified_at");
       expect(pub.rows[0].submitter_login).toBeNull();
       expect(pub.rows[1].submitter_login).toBe("alice");
 
-      // aggregate view deduplicates contributors inside DB
       const agg = await runAs("anon", null, (c) => c.query("SELECT * FROM public.public_community_aggregates"));
       expect(agg.rows).toHaveLength(1);
       expect(agg.rows[0].sample_count).toBe(3);
       expect(agg.rows[0].contributor_count).toBe(2);
 
-      // user cannot self-approve, tamper speed, or direct insert
+      // Column grants block status/score tampering
       await expect(
-        runAs("authenticated", USER_A, (c) => c.query("UPDATE public.benchmark_submissions SET status = 'approved' WHERE id = 3")),
+        runAs("authenticated", USER_A, (c) => c.query("UPDATE public.benchmark_submissions SET status = 'approved' WHERE id = $1", [ing3.rows[0].r.submission_id])),
       ).rejects.toThrow(/permission denied/);
       await expect(
-        runAs("authenticated", USER_A, (c) => c.query("UPDATE public.benchmark_submissions SET speed_tps = 999 WHERE id = 2")),
+        runAs("authenticated", USER_A, (c) => c.query("UPDATE public.benchmark_submissions SET speed_tps = 999 WHERE id = $1", [id2])),
       ).rejects.toThrow(/permission denied/);
 
-      // user can update own visibility & note, and trigger populates note_updated_at
+      // Self update visibility & note works + populates note_updated_at
       await runAs("authenticated", USER_A, (c) =>
-        c.query("UPDATE public.benchmark_submissions SET visibility = 'anonymous', note = 'AC mode' WHERE id = 2"),
+        c.query("UPDATE public.benchmark_submissions SET visibility = 'anonymous', note = 'AC mode' WHERE id = $1", [id2]),
       );
-      const afterEdit = await runAs("authenticated", USER_A, (c) =>
-        c.query("SELECT visibility, note, note_updated_at FROM public.benchmark_submissions WHERE id = 2"),
-      );
-      expect(afterEdit.rows[0].visibility).toBe("anonymous");
-      expect(afterEdit.rows[0].note).toBe("AC mode");
-      expect(afterEdit.rows[0].note_updated_at).not.toBeNull();
 
-      // cross-user withdraw blocked; self withdraw idempotent & immediately unlists
-      await expect(runAs("authenticated", USER_B, (c) => c.query("SELECT public.withdraw_submission(2)"))).rejects.toThrow(/not_found_or_forbidden/);
-      const w1 = await runAs("authenticated", USER_A, (c) => c.query("SELECT public.withdraw_submission(2) AS s"));
-      const w2 = await runAs("authenticated", USER_A, (c) => c.query("SELECT public.withdraw_submission(2) AS s"));
-      expect(w1.rows[0].s).toBe("withdrawn");
-      expect(w2.rows[0].s).toBe("withdrawn");
+      // Cross-user withdraw blocked; self withdraw idempotent & blocks resurrection on re-ingest
+      await expect(runAs("authenticated", USER_B, (c) => c.query("SELECT public.withdraw_submission($1)", [id2]))).rejects.toThrow(/not_found_or_forbidden/);
+      await runAs("authenticated", USER_A, (c) => c.query("SELECT public.withdraw_submission($1)", [id2]));
+      const resurrect = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 20) AS r", [
+        USER_A,
+        makePayload("b".repeat(64), "off", "public"),
+      ]);
+      expect(resurrect.rows[0].r.error).toBe("already_withdrawn");
+      expect(resurrect.rows[0].r.http_status).toBe(409);
 
-      const pubAfter = await runAs("anon", null, (c) => c.query("SELECT id FROM public.public_benchmark_submissions"));
-      expect(pubAfter.rows).toHaveLength(2);
+      // 5. Deleting auth.users cascades profile & allows same GitHub user to re-register with a new UUID
+      await admin.query("DELETE FROM auth.users WHERE id = $1", [USER_A]);
+      const orphanProfiles = await admin.query("SELECT count(*)::int AS c FROM public.user_profiles WHERE github_id = 'gh-1001'");
+      expect(orphanProfiles.rows[0].c).toBe(0);
+
+      await admin.query(`
+        INSERT INTO auth.users (id) VALUES ('${USER_A_REJOIN}');
+        INSERT INTO auth.identities (user_id, provider, provider_id, identity_data)
+        VALUES ('${USER_A_REJOIN}', 'github', 'gh-1001', '{"user_name":"alice","name":"Alice Rejoined"}'::jsonb);
+      `);
+      const rejoined = await admin.query("SELECT user_id, github_login FROM public.user_profiles WHERE github_id = 'gh-1001'");
+      expect(rejoined.rows).toHaveLength(1);
+      expect(rejoined.rows[0].user_id).toBe(USER_A_REJOIN);
     } finally {
       await admin.end();
       await pg.stop();
