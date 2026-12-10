@@ -6,6 +6,11 @@ import {
   type ModelHostPlatform,
 } from "@/modules/community/official-catalog";
 
+export const PLATFORM_LOGO_SRC: Record<ModelHostPlatform, string> = {
+  huggingface: "/images/tools/hugging-face.svg",
+  modelscope: "/images/platforms/modelscope.svg",
+};
+
 function getPlatformLabels(platform: ModelHostPlatform): { short: string; full: string } {
   switch (platform) {
     case "huggingface":
@@ -17,6 +22,27 @@ function getPlatformLabels(platform: ModelHostPlatform): { short: string; full: 
       return exhaustive;
     }
   }
+}
+
+export function PlatformLogo({
+  platform,
+  className = "h-3.5 w-3.5",
+}: {
+  platform: ModelHostPlatform;
+  className?: string;
+}) {
+  return (
+    /* eslint-disable-next-line @next/next/no-img-element */
+    <img
+      src={PLATFORM_LOGO_SRC[platform]}
+      alt=""
+      aria-hidden="true"
+      width={14}
+      height={14}
+      decoding="async"
+      className={`${className} shrink-0 object-contain select-none`}
+    />
+  );
 }
 
 export function ModelAuthorCell({
@@ -76,13 +102,13 @@ export function ModelAuthorCell({
 
 export function ModelHomepageCell({ sources = [] }: { sources?: readonly ModelHostLink[] }) {
   if (sources.length === 0) {
-    return <td className="min-w-[176px] py-3.5 pr-4 align-top font-mono text-xs text-ink-3">—</td>;
+    return <td className="min-w-[196px] py-3.5 pr-4 align-top font-mono text-xs text-ink-3">—</td>;
   }
 
   const uniqueRepos = Array.from(new Set(sources.map((src) => src.repo)));
 
   return (
-    <td className="min-w-[176px] py-3.5 pr-4 align-top">
+    <td className="min-w-[196px] py-3.5 pr-4 align-top">
       <div className="flex flex-wrap items-center gap-1.5">
         {sources.map((src) => {
           const labels = getPlatformLabels(src.platform);
@@ -93,8 +119,9 @@ export function ModelHomepageCell({ sources = [] }: { sources?: readonly ModelHo
               target="_blank"
               rel="noopener noreferrer"
               title={`${labels.full} 模型主页：${src.repo}`}
-              className="inline-flex items-center gap-1 border border-rule-strong px-1.5 py-0.5 font-mono text-[11px] leading-none text-ink no-underline transition-colors duration-150 hover:border-seal hover:bg-seal-tint/60 hover:text-seal"
+              className="inline-flex items-center gap-1.5 border border-rule-strong px-2 py-1 font-mono text-[11px] leading-none text-ink no-underline transition-colors duration-150 hover:border-seal hover:bg-seal-tint/60 hover:text-seal"
             >
+              <PlatformLogo platform={src.platform} />
               <span>{labels.short}</span>
               <ArrowUpRight aria-hidden="true" className="h-3 w-3 shrink-0" strokeWidth={1.5} />
               <span className="sr-only">
@@ -106,19 +133,19 @@ export function ModelHomepageCell({ sources = [] }: { sources?: readonly ModelHo
       </div>
       {uniqueRepos.length === 1 ? (
         <div
-          className="mt-1 max-w-[220px] truncate font-mono text-[11px] text-ink-3"
+          className="mt-1.5 max-w-[228px] truncate font-mono text-[11px] text-ink-3"
           title={uniqueRepos[0]}
         >
           {uniqueRepos[0]}
         </div>
       ) : (
-        <div className="mt-1 space-y-0.5 font-mono text-[11px] text-ink-3">
+        <div className="mt-1.5 space-y-0.5 font-mono text-[11px] text-ink-3">
           {sources.map((src) => {
             const labels = getPlatformLabels(src.platform);
             return (
               <div
                 key={`repo:${src.platform}:${src.repo}`}
-                className="max-w-[220px] truncate"
+                className="max-w-[228px] truncate"
                 title={`${labels.full}: ${src.repo}`}
               >
                 {labels.short}: {src.repo}

@@ -3,6 +3,7 @@
 import { ArrowDownWideNarrow, ArrowUpRight, Search } from "lucide-react";
 import Link from "next/link";
 
+import { PlatformLogo } from "@/components/site/benchmarks-model-cells";
 import type { ModelHostPlatform } from "@/modules/community/official-catalog";
 
 export type SourceFilter = "all" | "official" | "community";
@@ -188,9 +189,10 @@ export function BenchmarksToolbar({
                   type="button"
                   aria-pressed={platformFilter === val}
                   onClick={() => onPlatformFilterChange(val)}
-                  className={platformFilter === val ? CHIP_ACTIVE : CHIP_IDLE}
+                  className={`${platformFilter === val ? CHIP_ACTIVE : CHIP_IDLE} inline-flex items-center gap-1.5`}
                 >
-                  {label}
+                  {val !== "all" ? <PlatformLogo platform={val} /> : null}
+                  <span>{label}</span>
                 </button>
               ))}
             </div>

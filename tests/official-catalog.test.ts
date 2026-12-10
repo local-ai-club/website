@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
+import { PLATFORM_LOGO_SRC } from "@/components/site/benchmarks-model-cells";
 import {
   DEFAULT_CATALOG_META_URL,
   buildModelHomepageUrl,
@@ -269,6 +272,17 @@ describe("parseOfficialCatalogBundle", () => {
     expect(matchesArtifactSearch("modelscope", "model-qwen4", hfOnlyMeta)).toBe(false);
     expect(matchesArtifactSearch("魔搭", "model-qwen4", hfOnlyMeta)).toBe(false);
     expect(matchesArtifactSearch("zz", "model-qwen4", hfOnlyMeta)).toBe(false);
+  });
+
+  it("provides valid local SVG logos for both Hugging Face and ModelScope links", () => {
+    for (const [platform, src] of Object.entries(PLATFORM_LOGO_SRC)) {
+      expect(src, `${platform} logo path`).toMatch(/^\/images\/.+\.svg$/);
+      const svg = readFileSync(path.join(process.cwd(), "public", src.slice(1)), "utf8");
+      expect(svg).toContain("<svg");
+      expect(svg).toMatch(/\bviewBox=/i);
+      expect(svg).not.toMatch(/<script\b/i);
+      expect(svg).not.toMatch(/<image[^>]+https?:\/\//i);
+    }
   });
 });
 
