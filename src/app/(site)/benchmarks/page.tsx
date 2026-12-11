@@ -20,12 +20,9 @@ export default async function BenchmarksPage() {
             本地 AI 实测榜单
           </h1>
           <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-ink-2 text-pretty">
-            汇总 InferYard 官方目录基线实测与社区成员提交的实测记录，按模型制品、硬件、引擎与推理模式分桶比较。
+            汇总 InferYard 官方基线实测与社区成员提交的实测记录。模型文件、硬件、推理引擎与推理模式都相同的结果才会放在一起比较。
           </p>
         </div>
-        <span className="shrink-0 font-mono text-xs tracking-[0.08em] text-ink-3">
-          R2 目录基线 · SUPABASE 社区实测
-        </span>
       </header>
       <BenchmarksView officialBenchmarks={officialBenchmarks} artifactMeta={artifactMeta} />
     </section>
