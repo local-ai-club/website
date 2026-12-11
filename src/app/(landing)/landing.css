@@ -57,7 +57,7 @@
   line-height: 1.25;
 }
 
-.vantage-root p {
+:where(.vantage-root) p {
   margin: 0;
   text-wrap: pretty;
 }

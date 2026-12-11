@@ -1,3 +1,32 @@
+export interface LandingEntry {
+  href: "/directory" | "/benchmarks" | "/topics" | "/feed";
+  title: string;
+  detail: string;
+}
+
+export const LANDING_ENTRIES: readonly LandingEntry[] = [
+  {
+    href: "/directory",
+    title: "工具目录",
+    detail: "按分类、平台、算力门槛筛选本地 AI 工具，每条都标注核实日期。",
+  },
+  {
+    href: "/benchmarks",
+    title: "实测榜单",
+    detail: "本地大模型在真实硬件上的推理速度与题集通过率。",
+  },
+  {
+    href: "/topics",
+    title: "技术方案",
+    detail: "推理方案、量化格式、硬件选型与本地知识库的路线取舍。",
+  },
+  {
+    href: "/feed",
+    title: "最新动态",
+    detail: "本地 AI 领域的版本发布、博客文章、论文与讨论。",
+  },
+] as const;
+
 export type HardwareSpecimenId = "unified-desktop" | "workstation" | "discrete-gpu";
 
 export interface HardwareSpecimen {
@@ -8,6 +37,7 @@ export interface HardwareSpecimen {
   bottleneck: string;
   backends: string;
   directoryHref: string;
+  directoryLabel: string;
   imageSrc: string;
   imageWidth: number;
   imageHeight: number;
@@ -48,6 +78,7 @@ export const HARDWARE_SPECIMENS: readonly HardwareSpecimen[] = [
     bottleneck: "容量灵活，解码速度受统一内存总线带宽约束",
     backends: "Metal、MLX、GGUF",
     directoryHref: "/directory?platform=macos",
+    directoryLabel: "看 macOS 可用工具",
     imageSrc: "/images/landing/mac-mini-m4.jpg",
     imageWidth: 1531,
     imageHeight: 1027,
@@ -63,6 +94,7 @@ export const HARDWARE_SPECIMENS: readonly HardwareSpecimen[] = [
     bottleneck: "大参数装得下，但吞吐受共享内存带宽上限约束",
     backends: "CUDA、vLLM、SGLang、GGUF",
     directoryHref: "/directory?platform=linux",
+    directoryLabel: "看 Linux 可用工具",
     imageSrc: "/images/landing/dgx-spark.jpg",
     imageWidth: 1532,
     imageHeight: 1027,
@@ -78,6 +110,7 @@ export const HARDWARE_SPECIMENS: readonly HardwareSpecimen[] = [
     bottleneck: "单卡显存容量固定，超限时需降低量化精度或分层卸载",
     backends: "CUDA、ROCm、Vulkan、GGUF",
     directoryHref: "/directory?hardware=gpu",
+    directoryLabel: "看需要独立显卡的工具",
     imageSrc: "/images/landing/rtx-5090-fe.jpg",
     imageWidth: 1376,
     imageHeight: 768,
