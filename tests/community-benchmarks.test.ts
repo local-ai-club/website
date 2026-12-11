@@ -79,6 +79,38 @@ describe("community submission schema & edge validator parity", () => {
       expect(() => parseCommunitySubmission(sample)).toThrow();
     }
   });
+
+  it("accepts SVG outputs only for zh-svg-pelican, with identical results in both validators", () => {
+    const pelican = {
+      ...validPayload,
+      suite: "zh-svg-pelican",
+      bundle_version: "1.0.0",
+      passed: null,
+      total: null,
+      pass_rate: null,
+      svg_outputs: [
+        { case_id: "svg-pelican-01", svg: '<?xml version="1.0"?>\n<svg viewBox="0 0 10 10"><rect width="4" height="4"/></svg>' },
+      ],
+    };
+    expect(parseCommunitySubmission(pelican)).toEqual(communitySubmissionInputSchema.parse(pelican));
+    expect(parseCommunitySubmission(validPayload).svg_outputs).toEqual([]);
+
+    const svg = pelican.svg_outputs[0];
+    const invalidCases: Record<string, unknown>[] = [
+      { ...validPayload, svg_outputs: [svg] },
+      { ...pelican, svg_outputs: [svg, svg] },
+      { ...pelican, svg_outputs: Array.from({ length: 5 }, (_, i) => ({ ...svg, case_id: `c${i}` })) },
+      { ...pelican, svg_outputs: [{ ...svg, case_id: "../etc" }] },
+      { ...pelican, svg_outputs: [{ ...svg, svg: "<div>not svg</div>" }] },
+      { ...pelican, svg_outputs: [{ ...svg, svg: '<!DOCTYPE svg [<!ENTITY x "y">]><svg>&x;</svg>' }] },
+      { ...pelican, svg_outputs: [{ ...svg, svg: `<svg>${"x".repeat(64 * 1024)}</svg>` }] },
+      { ...pelican, svg_outputs: {} },
+    ];
+    for (const sample of invalidCases) {
+      expect(communitySubmissionInputSchema.safeParse(sample).success).toBe(false);
+      expect(() => parseCommunitySubmission(sample)).toThrow();
+    }
+  });
 });
 
 describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS", () => {
@@ -131,6 +163,7 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
         "0002_community_benchmarks.sql",
         "0003_community_rls_and_rpcs.sql",
         "0005_community_report_metrics.sql",
+        "0006_pelican_svg_gallery.sql",
       ]) {
         const sqlText = fs.readFileSync(path.join(drizzleDir, file), "utf8");
         const statements = sqlText
@@ -289,6 +322,41 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
       expect(agg.rows[0].contributor_count).toBe(2);
       expect(agg.rows[0].median_peak_mem_bytes).toBe(5_000_000_000);
       expect(agg.rows[0].median_latency_p50_ms).toBe(1200);
+
+      // Pelican SVG gallery exposes only approved zh-svg-pelican artworks
+      const pelicanSvg = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
+      const makePelican = (sha: string) =>
+        JSON.stringify({
+          ...JSON.parse(makePayload(sha, "off", "public")),
+          suite: "zh-svg-pelican",
+          bundle_version: "1.0.0",
+          passed: null,
+          total: null,
+          pass_rate: null,
+          svg_outputs: [{ case_id: "svg-pelican-01", svg: pelicanSvg }],
+        });
+      const pelicanApproved = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 20) AS r", [
+        USER_B,
+        makePelican("1".repeat(64)),
+      ]);
+      await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 20) AS r", [
+        USER_B,
+        makePelican("2".repeat(64)),
+      ]);
+      await admin.query("UPDATE public.benchmark_submissions SET status = 'approved', reviewed_at = now() WHERE id = $1", [
+        pelicanApproved.rows[0].r.submission_id,
+      ]);
+      const gallery = await runAs("anon", null, (c) => c.query("SELECT * FROM public.public_benchmark_svgs"));
+      expect(gallery.rows).toHaveLength(1);
+      expect(gallery.rows[0]).toMatchObject({
+        submission_id: String(pelicanApproved.rows[0].r.submission_id),
+        case_id: "svg-pelican-01",
+        svg: pelicanSvg,
+        submitter_login: "bob",
+      });
+      const galleryCols = gallery.fields.map((f) => f.name);
+      expect(galleryCols).not.toContain("user_id");
+      expect(galleryCols).not.toContain("payload");
 
       // Column grants block status/score tampering
       await expect(

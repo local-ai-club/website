@@ -12,12 +12,13 @@ interface ArticleImageProps {
   title?: string;
 }
 
-function ImageLightbox({
+export function ImageLightbox({
   src,
   alt,
   title,
+  canvas = false,
   onClose,
-}: ArticleImageProps & { onClose: () => void }) {
+}: ArticleImageProps & { canvas?: boolean; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const closingFromCleanupRef = useRef(false);
@@ -116,7 +117,15 @@ function ImageLightbox({
           </div>
         </div>
 
-        <div className={zoomed ? "article-lightbox__stage article-lightbox__stage--zoomed" : "article-lightbox__stage"}>
+        <div
+          className={[
+            "article-lightbox__stage",
+            zoomed && "article-lightbox__stage--zoomed",
+            canvas && "article-lightbox__stage--canvas",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             ref={imgRef}

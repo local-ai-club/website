@@ -29,6 +29,27 @@ export const SUPPORTED_SUITE_MAJORS: Record<string, string> = {
 
 export const SUPPORTED_SCORER_VERSIONS = ["phase2.v3", "phase2.v2", "phase2.v1"] as const;
 
+export const SVG_SUITE = "zh-svg-pelican";
+export const MAX_SVG_OUTPUTS = 4;
+export const MAX_SVG_BYTES = 64 * 1024;
+
+const SVG_OPEN_TAG_RE = /<(?:[A-Za-z_][\w.-]*:)?svg[\s>/]/i;
+const SVG_FORBIDDEN_DECL_RE = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
+
+export function isAcceptableSvg(svg: string): boolean {
+  return (
+    svg.trim().length > 0 &&
+    new TextEncoder().encode(svg).byteLength <= MAX_SVG_BYTES &&
+    SVG_OPEN_TAG_RE.test(svg) &&
+    !SVG_FORBIDDEN_DECL_RE.test(svg)
+  );
+}
+
+const svgOutputSchema = z.object({
+  case_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
+  svg: z.string().refine(isAcceptableSvg),
+});
+
 export const communitySubmissionInputSchema = z
   .object({
     schema_version: z.literal(COMMUNITY_SUBMISSION_SCHEMA_VERSION),
@@ -58,6 +79,7 @@ export const communitySubmissionInputSchema = z
     hardware_class: z.string().trim().min(1).max(120),
     visibility: z.enum(SUBMISSION_VISIBILITIES).optional().default("public"),
     note: z.string().trim().max(280).optional().default(""),
+    svg_outputs: z.array(svgOutputSchema).max(MAX_SVG_OUTPUTS).optional().default([]),
   })
   .superRefine((val, ctx) => {
     const wantMajor = SUPPORTED_SUITE_MAJORS[val.suite];
@@ -67,6 +89,12 @@ export const communitySubmissionInputSchema = z
         path: ["bundle_version"],
         message: "unsupported_suite_or_bundle_version",
       });
+    }
+    if (val.svg_outputs.length > 0 && val.suite !== SVG_SUITE) {
+      ctx.addIssue({ code: "custom", path: ["svg_outputs"], message: "svg_outputs_not_allowed" });
+    }
+    if (new Set(val.svg_outputs.map((o) => o.case_id)).size !== val.svg_outputs.length) {
+      ctx.addIssue({ code: "custom", path: ["svg_outputs"], message: "invalid_svg_outputs" });
     }
   });
 
@@ -185,3 +213,21 @@ export const SUBMISSION_VISIBILITY_LABEL: Record<SubmissionVisibility, string> =
   public: "公开署名",
   anonymous: "匿名上榜",
 };
+
+export interface PublicBenchmarkSvg {
+  submission_id: number;
+  case_id: string;
+  svg: string;
+  artifact_id: string;
+  engine: string;
+  backend: string;
+  bundle_version: string;
+  reasoning_mode: ReasoningMode;
+  speed_metric: SpeedMetric;
+  speed_tps: number | null;
+  hardware_label: string;
+  hardware_class: string;
+  submitter_login: string | null;
+  submitter_avatar_url: string | null;
+  verified_at: string;
+}
