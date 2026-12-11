@@ -42,14 +42,14 @@ interface BenchmarksViewProps {
 
 const TAB_META: Record<BenchmarkTab, { tab: string; title: string; unit: string; rowUnit: string }> = {
   official: { tab: "官方基线", title: "官方目录基线实测", unit: "个模型", rowUnit: "条" },
-  aggregates: { tab: "社区聚合", title: "社区同硬件聚合中位数", unit: "个模型", rowUnit: "个分桶" },
+  aggregates: { tab: "社区聚合", title: "社区同硬件聚合中位数", unit: "个模型", rowUnit: "组" },
   submissions: { tab: "社区明细", title: "最新收录社区实测", unit: "条", rowUnit: "条" },
 };
 
 const EMPTY_TEXT: Record<BenchmarkTab, string> = {
   official: "没有符合当前条件的官方基线实测记录。",
   aggregates:
-    "暂无符合条件的社区聚合实测。在 InferYard Studio 或 CLI 登录并分享已封存测评后，经核实即可在此分桶汇总。",
+    "暂无符合条件的社区聚合实测。在 InferYard Studio 或 CLI 登录并分享已封存测评后，经核实即可在此汇总。",
   submissions: "暂无符合条件的社区单条实测记录。",
 };
 
