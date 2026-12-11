@@ -3,6 +3,7 @@ import {
   matchesArtifactSearch,
   type ModelHostPlatform,
 } from "@/modules/community/catalog-sources";
+import { dimensionKey } from "@/modules/community/benchmark-dimensions";
 import type {
   PublicBenchmarkSubmission,
   PublicCommunityAggregate,
@@ -15,7 +16,7 @@ import type {
 export type BenchmarkTab = "official" | "aggregates" | "submissions";
 export type PlatformFilter = "all" | ModelHostPlatform;
 export type ReasoningFilter = "all" | "off" | "on";
-export type SortKey = "pass_rate" | "speed" | "date";
+export type SortKey = "pass_rate" | "speed" | "memory" | "latency" | "date";
 export type SortDir = "desc" | "asc";
 
 export interface BenchmarkFilters {
@@ -23,6 +24,9 @@ export interface BenchmarkFilters {
   hardware: string;
   platform: PlatformFilter;
   reasoning: ReasoningFilter;
+  engine: string;
+  quant: string;
+  suite: string;
 }
 
 export interface BenchmarkSort {
@@ -47,6 +51,13 @@ export interface BenchmarkRow {
   speed: number | null;
   speedMetric: string;
   speedRange: string | null;
+  decodeTps: number | null;
+  outputTps: number | null;
+  peakMemBytes: number | null;
+  peakGpuMemBytes: number | null;
+  latencyP50Ms: number | null;
+  latencyP95Ms: number | null;
+  contextSize: number | null;
   date: string;
   submitter: string | null;
   sampleCount: number | null;
@@ -55,6 +66,7 @@ export interface BenchmarkRow {
 
 export interface BenchmarkGroup {
   key: string;
+  label?: string;
   lead: BenchmarkRow;
   rest: BenchmarkRow[];
 }
@@ -151,6 +163,13 @@ export function officialToRow(row: OfficialBenchmarkEntry, hw: HardwareIndex): B
     speed: row.speed_tps,
     speedMetric: row.speed_metric,
     speedRange: null,
+    decodeTps: row.decode_tps,
+    outputTps: row.output_tps,
+    peakMemBytes: row.peak_mem_bytes,
+    peakGpuMemBytes: row.peak_gpu_mem_bytes,
+    latencyP50Ms: row.latency_p50_ms,
+    latencyP95Ms: row.latency_p95_ms,
+    contextSize: row.context_size,
     date: row.measured_at,
     submitter: null,
     sampleCount: null,
@@ -196,6 +215,13 @@ export function aggregateToRow(
     speed: row.median_tps,
     speedMetric: row.speed_metric,
     speedRange,
+    decodeTps: row.speed_metric === "decode_tps" ? row.median_tps : null,
+    outputTps: row.speed_metric === "output_tps" ? row.median_tps : null,
+    peakMemBytes: row.median_peak_mem_bytes ?? null,
+    peakGpuMemBytes: row.median_peak_gpu_mem_bytes ?? null,
+    latencyP50Ms: row.median_latency_p50_ms ?? null,
+    latencyP95Ms: null,
+    contextSize: null,
     date: row.updated_at,
     submitter: null,
     sampleCount: row.sample_count,
@@ -226,6 +252,13 @@ export function submissionToRow(
     speed: row.speed_tps,
     speedMetric: row.speed_metric,
     speedRange: null,
+    decodeTps: row.decode_tps ?? (row.speed_metric === "decode_tps" ? row.speed_tps : null),
+    outputTps: row.output_tps ?? (row.speed_metric === "output_tps" ? row.speed_tps : null),
+    peakMemBytes: row.peak_mem_bytes ?? null,
+    peakGpuMemBytes: row.peak_gpu_mem_bytes ?? null,
+    latencyP50Ms: row.latency_p50_ms ?? null,
+    latencyP95Ms: row.latency_p95_ms ?? null,
+    contextSize: row.context_size ?? null,
     date: row.verified_at || row.created_at,
     submitter: row.submitter_login,
     sampleCount: null,
@@ -241,6 +274,9 @@ export function filterRows(rows: readonly BenchmarkRow[], filters: BenchmarkFilt
       return false;
     }
     if (filters.hardware !== "all" && row.hardwareKey !== filters.hardware) return false;
+    if (filters.engine !== "all" && dimensionKey(row, "engine") !== filters.engine) return false;
+    if (filters.quant !== "all" && dimensionKey(row, "quant") !== filters.quant) return false;
+    if (filters.suite !== "all" && dimensionKey(row, "suite") !== filters.suite) return false;
     if (!q) return true;
     if (matchesArtifactSearch(q, row.artifactId, row.meta)) return true;
     return [row.hardwareLabel, row.hardwareKey, row.engine, row.backend, row.suite, row.submitter ?? ""]
@@ -263,11 +299,20 @@ function dateValue(iso: string): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
+export function memoryFootprint(row: BenchmarkRow): number | null {
+  if (row.peakMemBytes === null && row.peakGpuMemBytes === null) return null;
+  return (row.peakMemBytes ?? 0) + (row.peakGpuMemBytes ?? 0);
+}
+
 function sortValue(row: BenchmarkRow, key: SortKey): number | null {
   if (key === "pass_rate") return row.passRate;
   if (key === "speed") return row.speed;
+  if (key === "memory") return memoryFootprint(row);
+  if (key === "latency") return row.latencyP50Ms;
   return dateValue(row.date);
 }
+
+export const ASCENDING_FIRST: ReadonlySet<SortKey> = new Set(["memory", "latency"]);
 
 export function compareRows(sort: BenchmarkSort) {
   return (a: BenchmarkRow, b: BenchmarkRow): number =>
@@ -279,20 +324,6 @@ export function compareRows(sort: BenchmarkSort) {
 
 export function sortRows(rows: readonly BenchmarkRow[], sort: BenchmarkSort): BenchmarkRow[] {
   return [...rows].sort(compareRows(sort));
-}
-
-export function groupByArtifact(sortedRows: readonly BenchmarkRow[]): BenchmarkGroup[] {
-  const groups = new Map<string, BenchmarkGroup>();
-  for (const row of sortedRows) {
-    const existing = groups.get(row.artifactId);
-    if (existing) existing.rest.push(row);
-    else groups.set(row.artifactId, { key: row.artifactId, lead: row, rest: [] });
-  }
-  return Array.from(groups.values());
-}
-
-export function toSingletonGroups(rows: readonly BenchmarkRow[]): BenchmarkGroup[] {
-  return rows.map((row) => ({ key: row.key, lead: row, rest: [] }));
 }
 
 export function modelLabel(row: BenchmarkRow): string {
@@ -307,6 +338,10 @@ export interface BenchmarkSummary {
   hardwareCount: number;
   bestPass: { rate: number; label: string; hardware: string } | null;
   bestSpeed: { tps: number; label: string; hardware: string } | null;
+  engineCount: number;
+  quantCount: number;
+  lowestMemory: { bytes: number; ram: number | null; vram: number | null; label: string; hardware: string } | null;
+  bestLatency: { ms: number; label: string; hardware: string } | null;
 }
 
 export function summarize(
@@ -317,10 +352,29 @@ export function summarize(
   const hardware = new Set<string>();
   let bestPass: BenchmarkSummary["bestPass"] = null;
   let bestSpeed: BenchmarkSummary["bestSpeed"] = null;
+  let lowestMemory: BenchmarkSummary["lowestMemory"] = null;
+  let bestLatency: BenchmarkSummary["bestLatency"] = null;
+  const engines = new Set<string>();
+  const quants = new Set<string>();
   for (const row of [...official, ...community]) {
     const label = modelLabel(row);
     models.add(label);
     hardware.add(row.hardwareKey);
+    engines.add(dimensionKey(row, "engine"));
+    if (row.meta?.quantization) quants.add(dimensionKey(row, "quant"));
+    const footprint = memoryFootprint(row);
+    if (footprint !== null && footprint > 0 && (!lowestMemory || footprint < lowestMemory.bytes)) {
+      lowestMemory = {
+        bytes: footprint,
+        ram: row.peakMemBytes,
+        vram: row.peakGpuMemBytes,
+        label,
+        hardware: row.hardwareLabel,
+      };
+    }
+    if (row.latencyP50Ms !== null && (!bestLatency || row.latencyP50Ms < bestLatency.ms)) {
+      bestLatency = { ms: row.latencyP50Ms, label, hardware: row.hardwareLabel };
+    }
     if (row.passRate !== null && (!bestPass || row.passRate > bestPass.rate)) {
       bestPass = { rate: row.passRate, label, hardware: row.hardwareLabel };
     }
@@ -336,6 +390,10 @@ export function summarize(
     hardwareCount: hardware.size,
     bestPass,
     bestSpeed,
+    engineCount: engines.size,
+    quantCount: quants.size,
+    lowestMemory,
+    bestLatency,
   };
 }
 

@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 import { isSupabaseBrowserConfigured } from "@/lib/supabase-browser";
 import { fetchPublicUserProfile, fetchPublicUserSubmissions } from "@/modules/community/client-api";
 import type { PublicBenchmarkSubmission, PublicUserProfile } from "@/modules/community/contracts";
+import { formatLatency, formatResourceSummary } from "@/modules/community/metric-format";
 
 function UserSpaceInner() {
   const searchParams = useSearchParams();
@@ -139,6 +140,8 @@ function UserSpaceInner() {
                   <th className="py-3 pr-4 font-normal">题集 / 推理</th>
                   <th className="py-3 pr-4 font-normal">速度</th>
                   <th className="py-3 pr-4 font-normal">通过率</th>
+                  <th className="py-3 pr-4 font-normal">资源占用</th>
+                  <th className="py-3 pr-4 font-normal">延迟 P50</th>
                   <th className="py-3 font-normal">核实日期</th>
                 </tr>
               </thead>
@@ -158,6 +161,12 @@ function UserSpaceInner() {
                     </td>
                     <td className="py-3 pr-4 font-mono text-xs text-ink">
                       {row.pass_rate !== null ? `${(row.pass_rate * 100).toFixed(1)}%` : "—"}
+                    </td>
+                    <td className="whitespace-nowrap py-3 pr-4 font-mono text-xs text-ink-2">
+                      {formatResourceSummary(row)}
+                    </td>
+                    <td className="whitespace-nowrap py-3 pr-4 font-mono text-xs text-ink-2">
+                      {formatLatency(row.latency_p50_ms)}
                     </td>
                     <td className="py-3 font-mono text-xs text-ink-3">
                       核实 {(row.verified_at || row.created_at).slice(0, 10)}

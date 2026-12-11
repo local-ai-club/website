@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { isSupabaseBrowserConfigured } from "@/lib/supabase-browser";
 import { checkAmIAdmin } from "@/modules/admin/client-api";
+import { formatLatency, formatResourceSummary } from "@/modules/community/metric-format";
 import {
   ensureAndFetchMyProfile,
   fetchMySubmissions,
@@ -56,7 +57,7 @@ function SubmissionCard({
     setFeedback(null);
     try {
       const updated = await updateMySubmission(item.id, { visibility, note });
-      onUpdated(updated);
+      onUpdated({ ...item, ...updated });
       setFeedback("已保存。");
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "保存失败");
@@ -128,6 +129,18 @@ function SubmissionCard({
         <div>
           <dt className="text-ink-3">展示方式</dt>
           <dd className="mt-1 text-ink">{SUBMISSION_VISIBILITY_LABEL[item.visibility]}</dd>
+        </div>
+        <div>
+          <dt className="text-ink-3">资源占用</dt>
+          <dd className="mt-1 text-ink">{formatResourceSummary(item)}</dd>
+        </div>
+        <div>
+          <dt className="text-ink-3">延迟 P50 / P95</dt>
+          <dd className="mt-1 text-ink">
+            {item.latency_p50_ms != null
+              ? `${formatLatency(item.latency_p50_ms)} / ${formatLatency(item.latency_p95_ms)}`
+              : "—"}
+          </dd>
         </div>
       </dl>
 

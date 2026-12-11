@@ -48,6 +48,12 @@ export const communitySubmissionInputSchema = z
     total: z.number().int().min(1).max(100000).nullable(),
     pass_rate: z.number().finite().min(0).max(1).nullable(),
     peak_mem_bytes: z.number().int().min(0).nullable(),
+    peak_gpu_mem_bytes: z.number().int().min(0).nullable().optional().default(null),
+    decode_tps: z.number().finite().min(0.0001).max(100000).nullable().optional().default(null),
+    output_tps: z.number().finite().min(0.0001).max(100000).nullable().optional().default(null),
+    latency_p50_ms: z.number().finite().min(0).max(86_400_000).nullable().optional().default(null),
+    latency_p95_ms: z.number().finite().min(0).max(86_400_000).nullable().optional().default(null),
+    context_size: z.number().int().min(1).max(10_000_000).nullable().optional().default(null),
     hardware_label: z.string().trim().min(1).max(160),
     hardware_class: z.string().trim().min(1).max(120),
     visibility: z.enum(SUBMISSION_VISIBILITIES).optional().default("public"),
@@ -87,7 +93,17 @@ export interface PublicUserProfile {
   created_at: string;
 }
 
-export interface MyBenchmarkSubmission {
+export interface ReportMetrics {
+  peak_mem_bytes: number | null;
+  peak_gpu_mem_bytes: number | null;
+  decode_tps: number | null;
+  output_tps: number | null;
+  latency_p50_ms: number | null;
+  latency_p95_ms: number | null;
+  context_size: number | null;
+}
+
+export interface MyBenchmarkSubmission extends ReportMetrics {
   id: number;
   artifact_id: string;
   engine: string;
@@ -101,7 +117,6 @@ export interface MyBenchmarkSubmission {
   passed: number | null;
   total: number | null;
   pass_rate: number | null;
-  peak_mem_bytes: number | null;
   hardware_label: string;
   hardware_class: string;
   binding_confidence: BindingConfidence;
@@ -114,7 +129,7 @@ export interface MyBenchmarkSubmission {
   created_at: string;
 }
 
-export interface PublicBenchmarkSubmission {
+export interface PublicBenchmarkSubmission extends ReportMetrics {
   id: number;
   artifact_id: string;
   engine: string;
@@ -128,7 +143,6 @@ export interface PublicBenchmarkSubmission {
   passed: number | null;
   total: number | null;
   pass_rate: number | null;
-  peak_mem_bytes: number | null;
   hardware_label: string;
   hardware_class: string;
   visibility: SubmissionVisibility;
@@ -155,6 +169,9 @@ export interface PublicCommunityAggregate {
   sample_count: number;
   contributor_count: number;
   updated_at: string;
+  median_peak_mem_bytes: number | null;
+  median_peak_gpu_mem_bytes: number | null;
+  median_latency_p50_ms: number | null;
 }
 
 export const SUBMISSION_STATUS_LABEL: Record<SubmissionStatus, string> = {
