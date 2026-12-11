@@ -305,6 +305,12 @@ export const benchmarkSubmissions = pgTable(
     total: integer("total"),
     passRate: doublePrecision("pass_rate"),
     peakMemBytes: bigint("peak_mem_bytes", { mode: "number" }),
+    peakGpuMemBytes: bigint("peak_gpu_mem_bytes", { mode: "number" }),
+    decodeTps: doublePrecision("decode_tps"),
+    outputTps: doublePrecision("output_tps"),
+    latencyP50Ms: doublePrecision("latency_p50_ms"),
+    latencyP95Ms: doublePrecision("latency_p95_ms"),
+    contextSize: integer("context_size"),
     hardwareLabel: text("hardware_label").notNull(),
     hardwareClass: text("hardware_class").notNull(),
     sourceManifestSha256: text("source_manifest_sha256").notNull(),
@@ -349,5 +355,9 @@ export const benchmarkSubmissions = pgTable(
       sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn')`,
     ),
     check("benchmark_submissions_note_len_check", sql`char_length(${t.note}) <= 280`),
+    check(
+      "benchmark_submissions_metrics_nonneg_check",
+      sql`coalesce(${t.peakGpuMemBytes}, 0) >= 0 and coalesce(${t.decodeTps}, 0) >= 0 and coalesce(${t.outputTps}, 0) >= 0 and coalesce(${t.latencyP50Ms}, 0) >= 0 and coalesce(${t.latencyP95Ms}, 0) >= 0 and coalesce(${t.contextSize}, 1) >= 1`,
+    ),
   ],
 ).enableRLS();

@@ -14,22 +14,23 @@ import { BenchmarksToolbar } from "@/components/site/benchmarks-toolbar";
 import { useBenchmarkData, type CommunityStatus } from "@/components/site/use-benchmark-data";
 import { useBenchmarkUrlState } from "@/components/site/use-benchmark-url-state";
 import { SearchParamsSync } from "@/components/ui/search-params-sync";
+import { facetOptions, groupRows, resolveGroupBy } from "@/modules/community/benchmark-dimensions";
 import {
+  ASCENDING_FIRST,
   aggregateToRow,
   buildHardwareIndex,
   filterRows,
-  groupByArtifact,
   hardwareOptions,
   officialToRow,
   sortRows,
   submissionToRow,
   summarize,
-  toSingletonGroups,
+  type BenchmarkFilters,
   type BenchmarkGroup,
   type BenchmarkTab,
   type SortKey,
 } from "@/modules/community/benchmark-rows";
-import { DEFAULT_VIEW_STATE, hasActiveFilters } from "@/modules/community/benchmark-url-state";
+import { clearedFilters, hasActiveFilters } from "@/modules/community/benchmark-url-state";
 import type {
   CatalogArtifactMeta,
   OfficialBenchmarkEntry,
@@ -44,6 +45,12 @@ const TAB_META: Record<BenchmarkTab, { tab: string; title: string; unit: string;
   official: { tab: "官方基线", title: "官方目录基线实测", unit: "个模型", rowUnit: "条" },
   aggregates: { tab: "社区聚合", title: "社区同硬件聚合中位数", unit: "个模型", rowUnit: "组" },
   submissions: { tab: "社区明细", title: "最新收录社区实测", unit: "条", rowUnit: "条" },
+};
+
+const GROUP_UNIT: Partial<Record<string, string>> = {
+  hardware: "种硬件",
+  engine: "种引擎",
+  quant: "种量化",
 };
 
 const EMPTY_TEXT: Record<BenchmarkTab, string> = {
@@ -94,29 +101,34 @@ export function BenchmarksView({
     [official, community, meta, hw],
   );
 
-  const options = useMemo(
-    () => hardwareOptions([...rows.official, ...rows.submissions], hw, rows.aggregates),
-    [rows, hw],
-  );
+  const options = useMemo(() => {
+    const all = [...rows.official, ...rows.submissions, ...rows.aggregates];
+    return {
+      hardware: hardwareOptions([...rows.official, ...rows.submissions], hw, rows.aggregates),
+      engine: facetOptions(all, "engine"),
+      quant: facetOptions(all, "quant"),
+      suite: facetOptions(all, "suite"),
+    };
+  }, [rows, hw]);
 
-  const { hardware, platform, reasoning, sort: sortKey, dir } = state;
+  const { hardware, platform, reasoning, engine, quant, suite, group, sort: sortKey, dir } = state;
   const filtered = useMemo(() => {
-    const filters = { query, hardware, platform, reasoning };
+    const filters: BenchmarkFilters = { query, hardware, platform, reasoning, engine, quant, suite };
     const sort = { key: sortKey, dir };
     return {
       official: sortRows(filterRows(rows.official, filters), sort),
       aggregates: sortRows(filterRows(rows.aggregates, filters), sort),
       submissions: sortRows(filterRows(rows.submissions, filters), sort),
     };
-  }, [rows, query, hardware, platform, reasoning, sortKey, dir]);
+  }, [rows, query, hardware, platform, reasoning, engine, quant, suite, sortKey, dir]);
 
   const groups: Record<BenchmarkTab, BenchmarkGroup[]> = useMemo(
     () => ({
-      official: groupByArtifact(filtered.official),
-      aggregates: groupByArtifact(filtered.aggregates),
-      submissions: toSingletonGroups(filtered.submissions),
+      official: groupRows(filtered.official, resolveGroupBy(group, "official")),
+      aggregates: groupRows(filtered.aggregates, resolveGroupBy(group, "aggregates")),
+      submissions: groupRows(filtered.submissions, resolveGroupBy(group, "submissions")),
     }),
-    [filtered],
+    [filtered, group],
   );
 
   const summary = useMemo(
@@ -137,30 +149,28 @@ export function BenchmarksView({
     update(
       key === state.sort
         ? { dir: state.dir === "desc" ? "asc" : "desc" }
-        : { sort: key, dir: "desc" },
+        : { sort: key, dir: ASCENDING_FIRST.has(key) ? "asc" : "desc" },
     );
 
   const hasFilters = hasActiveFilters(state);
-  const resetFilters = () =>
-    update({
-      query: DEFAULT_VIEW_STATE.query,
-      hardware: DEFAULT_VIEW_STATE.hardware,
-      platform: DEFAULT_VIEW_STATE.platform,
-      reasoning: DEFAULT_VIEW_STATE.reasoning,
-    });
+  const resetFilters = () => update(clearedFilters());
 
   const tab = state.tab;
+  const groupBy = resolveGroupBy(group, tab);
   const showRank = tab !== "submissions" && hardware !== "all";
   const isCommunityTab = tab !== "official";
   const loadedTotal = tab === "aggregates" ? community.aggregateTotal : community.submissionTotal;
   const loadedCount = tab === "aggregates" ? community.aggregates.length : community.submissions.length;
 
+  const groupUnit = GROUP_UNIT[groupBy] ?? TAB_META[tab].unit;
   const noteParts = [`${filtered[tab].length} ${TAB_META[tab].rowUnit}`];
-  if (tab !== "submissions") noteParts.push(`${groups[tab].length} ${TAB_META[tab].unit}`);
-  if (tab !== "submissions" && !showRank) noteParts.push("跨硬件不排名，选择硬件后显示名次");
+  if (groupBy !== "none") noteParts.push(`${groups[tab].length} ${groupUnit}`);
+  if (tab !== "submissions" && !showRank && groupBy !== "hardware") {
+    noteParts.push("跨硬件不排名，选择硬件或按硬件分组后显示名次");
+  }
   if (tab === "official") noteParts.push("同步自 R2 官方目录");
 
-  const tableKey = [tab, query, hardware, platform, reasoning, sortKey, dir].join("|");
+  const tableKey = [tab, query, hardware, platform, reasoning, engine, quant, suite, group, sortKey, dir].join("|");
 
   return (
     <div className="space-y-6">
@@ -172,7 +182,10 @@ export function BenchmarksView({
           state={state}
           onChange={update}
           onSort={onSort}
-          hardwareOptions={options}
+          hardwareOptions={options.hardware}
+          engineOptions={options.engine}
+          quantOptions={options.quant}
+          suiteOptions={options.suite}
           hasFilters={hasFilters}
           onResetFilters={resetFilters}
         />
@@ -220,10 +233,11 @@ export function BenchmarksView({
                 key={tableKey}
                 kind={tab}
                 groups={groups[tab]}
+                groupBy={groupBy}
                 showRank={showRank}
                 sort={{ key: sortKey, dir }}
                 onSort={onSort}
-                unit={TAB_META[tab].unit}
+                unit={groupBy === "none" ? TAB_META[tab].rowUnit : groupUnit}
               />
             )}
           </>

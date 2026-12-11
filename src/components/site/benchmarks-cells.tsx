@@ -1,6 +1,9 @@
 import Link from "next/link";
 
 import type { BenchmarkRow, BenchmarkTab } from "@/modules/community/benchmark-rows";
+import { formatBytes, formatContext, formatLatency } from "@/modules/community/metric-format";
+
+const DASH = <span className="font-mono text-xs text-ink-3">—</span>;
 
 export function formatDateCell(iso: string): string {
   return iso ? iso.slice(0, 10) : "—";
@@ -27,7 +30,13 @@ export function PassRateBlock({ row }: { row: BenchmarkRow }) {
 }
 
 export function SpeedBlock({ row }: { row: BenchmarkRow }) {
-  if (row.speed === null) return <span className="font-mono text-xs text-ink-3">—</span>;
+  if (row.speed === null) return DASH;
+  const secondary =
+    row.speedMetric === "decode_tps" && row.outputTps !== null
+      ? `output ${row.outputTps.toFixed(1)}`
+      : row.speedMetric === "output_tps" && row.decodeTps !== null
+        ? `decode ${row.decodeTps.toFixed(1)}`
+        : null;
   return (
     <div className="font-mono tabular-nums">
       <div className="text-sm text-ink">
@@ -38,6 +47,37 @@ export function SpeedBlock({ row }: { row: BenchmarkRow }) {
         {row.speedMetric === "output_tps" ? "output" : "decode"}
         {row.speedRange ? ` · ${row.speedRange}` : ""}
       </div>
+      {secondary && <div className="text-[11px] text-ink-3">{secondary}</div>}
+    </div>
+  );
+}
+
+export function LatencyBlock({ row }: { row: BenchmarkRow }) {
+  if (row.latencyP50Ms === null) return DASH;
+  return (
+    <div className="font-mono tabular-nums">
+      <div className="text-sm text-ink">{formatLatency(row.latencyP50Ms)}</div>
+      <div className="mt-0.5 text-[11px] text-ink-3">
+        P50{row.latencyP95Ms !== null ? ` · P95 ${formatLatency(row.latencyP95Ms)}` : ""}
+      </div>
+    </div>
+  );
+}
+
+export function ResourceBlock({ row }: { row: BenchmarkRow }) {
+  if (row.peakMemBytes === null && row.peakGpuMemBytes === null) return DASH;
+  return (
+    <div className="font-mono tabular-nums">
+      <div className="text-sm text-ink">
+        {formatBytes(row.peakMemBytes)}
+        <span className="ml-1 text-[11px] text-ink-3">内存</span>
+      </div>
+      {row.peakGpuMemBytes !== null && (
+        <div className="text-sm text-ink">
+          {formatBytes(row.peakGpuMemBytes)}
+          <span className="ml-1 text-[11px] text-ink-3">显存</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -54,6 +94,7 @@ export function HardwareBlock({ row }: { row: BenchmarkRow }) {
         <span>
           {row.suite} {row.bundleVersion}
         </span>
+        {formatContext(row.contextSize) && <span>· {formatContext(row.contextSize)}</span>}
         {row.reasoningMode === "on" && <span className="text-seal">· 推理 ON</span>}
       </div>
     </div>

@@ -54,6 +54,12 @@ export interface OfficialBenchmarkEntry {
   total: number | null;
   pass_rate: number | null;
   peak_mem_bytes: number | null;
+  peak_gpu_mem_bytes: number | null;
+  decode_tps: number | null;
+  output_tps: number | null;
+  latency_p50_ms: number | null;
+  latency_p95_ms: number | null;
+  context_size: number | null;
   measured_at: string;
 }
 
@@ -83,12 +89,23 @@ interface RawEvidenceEntry {
   total?: unknown;
   pass_rate?: unknown;
   peak_mem_bytes?: unknown;
+  peak_gpu_mem_bytes?: unknown;
+  decode_tps?: unknown;
+  output_tps?: unknown;
+  latency_p50_ms?: unknown;
+  latency_p95_ms?: unknown;
+  context_size?: unknown;
   hardware_label?: unknown;
   measured_at?: unknown;
 }
 
 function asNumberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function asNonNegativeOrNull(value: unknown): number | null {
+  const num = asNumberOrNull(value);
+  return num !== null && num >= 0 ? num : null;
 }
 
 function asNonEmptyString(value: unknown, fallback = ""): string {
@@ -164,6 +181,7 @@ export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry
       const scorerVersion = asNonEmptyString(item.scorer_version, "phase2.v3");
       const reasoningMode = item.reasoning_mode === "on" ? "on" : "off";
       const speedMetric = item.speed_metric === "output_tps" ? "output_tps" : "decode_tps";
+      const speedTps = asNumberOrNull(item.speed_tps);
       const passed = asNumberOrNull(item.passed);
       const total = asNumberOrNull(item.total);
       const passRate =
@@ -186,11 +204,19 @@ export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry
         scorer_version: scorerVersion,
         reasoning_mode: reasoningMode,
         speed_metric: speedMetric,
-        speed_tps: asNumberOrNull(item.speed_tps),
+        speed_tps: speedTps,
         passed,
         total,
         pass_rate: passRate,
-        peak_mem_bytes: asNumberOrNull(item.peak_mem_bytes),
+        peak_mem_bytes: asNonNegativeOrNull(item.peak_mem_bytes),
+        peak_gpu_mem_bytes: asNonNegativeOrNull(item.peak_gpu_mem_bytes),
+        decode_tps:
+          asNonNegativeOrNull(item.decode_tps) ?? (speedMetric === "decode_tps" ? speedTps : null),
+        output_tps:
+          asNonNegativeOrNull(item.output_tps) ?? (speedMetric === "output_tps" ? speedTps : null),
+        latency_p50_ms: asNonNegativeOrNull(item.latency_p50_ms),
+        latency_p95_ms: asNonNegativeOrNull(item.latency_p95_ms),
+        context_size: asNonNegativeOrNull(item.context_size),
         measured_at: asNonEmptyString(item.measured_at),
       });
     });

@@ -38,6 +38,18 @@ describe("community submission schema & edge validator parity", () => {
     const edgeOut = parseCommunitySubmission(validPayload);
     expect(edgeOut).toEqual(zodOut);
 
+    const withMetrics = {
+      ...validPayload,
+      peak_gpu_mem_bytes: 9_000_000_000,
+      decode_tps: 62.5,
+      output_tps: 55.1,
+      latency_p50_ms: 1800,
+      latency_p95_ms: 3200.5,
+      context_size: 8192,
+    };
+    expect(parseCommunitySubmission(withMetrics)).toEqual(communitySubmissionInputSchema.parse(withMetrics));
+    expect(parseCommunitySubmission(validPayload)).toMatchObject({ peak_gpu_mem_bytes: null, context_size: null });
+
     const padded = { ...validPayload, scorer_version: " phase2.v3 " };
     expect(parseCommunitySubmission(padded)).toEqual(communitySubmissionInputSchema.parse(padded));
   });
@@ -52,6 +64,9 @@ describe("community submission schema & edge validator parity", () => {
       { ...validPayload, binding_confidence: null },
       { ...validPayload, bundle_version: "4.0.0" },
       { ...validPayload, scorer_version: "phase2.v9" },
+      { ...validPayload, latency_p50_ms: -1 },
+      { ...validPayload, peak_gpu_mem_bytes: 1.5 },
+      { ...validPayload, context_size: 0 },
       (() => {
         const { speed_tps: _omit, ...rest } = validPayload;
         void _omit;
@@ -115,6 +130,7 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
         "0001_harden_rls_constraints_and_indexes.sql",
         "0002_community_benchmarks.sql",
         "0003_community_rls_and_rpcs.sql",
+        "0005_community_report_metrics.sql",
       ]) {
         const sqlText = fs.readFileSync(path.join(drizzleDir, file), "utf8");
         const statements = sqlText
@@ -183,6 +199,10 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
           total: 120,
           pass_rate: 0.916,
           peak_mem_bytes: 5_000_000_000,
+          peak_gpu_mem_bytes: mode === "on" ? 7_000_000_000 : null,
+          latency_p50_ms: 1200,
+          latency_p95_ms: 2400,
+          context_size: 8192,
           hardware_label: "M4 Max",
           hardware_class: "m4-max",
           visibility,
@@ -256,11 +276,19 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
       expect(cols).toContain("verified_at");
       expect(pub.rows[0].submitter_login).toBeNull();
       expect(pub.rows[1].submitter_login).toBe("alice");
+      expect(cols).toEqual(expect.arrayContaining(["peak_gpu_mem_bytes", "decode_tps", "latency_p50_ms", "context_size"]));
+      expect(pub.rows[0]).toMatchObject({ decode_tps: 62.5, output_tps: null, latency_p50_ms: 1200, context_size: 8192 });
+      const gpu = await admin.query(
+        "SELECT peak_gpu_mem_bytes FROM public.benchmark_submissions WHERE reasoning_mode = 'on' LIMIT 1",
+      );
+      expect(gpu.rows[0].peak_gpu_mem_bytes).toBe("7000000000");
 
       const agg = await runAs("anon", null, (c) => c.query("SELECT * FROM public.public_community_aggregates"));
       expect(agg.rows).toHaveLength(1);
       expect(agg.rows[0].sample_count).toBe(3);
       expect(agg.rows[0].contributor_count).toBe(2);
+      expect(agg.rows[0].median_peak_mem_bytes).toBe(5_000_000_000);
+      expect(agg.rows[0].median_latency_p50_ms).toBe(1200);
 
       // Column grants block status/score tampering
       await expect(

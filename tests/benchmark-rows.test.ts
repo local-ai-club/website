@@ -4,7 +4,6 @@ import {
   aggregateToRow,
   buildHardwareIndex,
   filterRows,
-  groupByArtifact,
   hardwareOptions,
   officialToRow,
   sortRows,
@@ -12,6 +11,7 @@ import {
   summarize,
   type BenchmarkFilters,
 } from "@/modules/community/benchmark-rows";
+import { facetOptions, groupRows, resolveGroupBy } from "@/modules/community/benchmark-dimensions";
 import {
   DEFAULT_VIEW_STATE,
   hasActiveFilters,
@@ -47,6 +47,12 @@ function official(overrides: Partial<OfficialBenchmarkEntry>): OfficialBenchmark
     total: 100,
     pass_rate: 0.9,
     peak_mem_bytes: null,
+    peak_gpu_mem_bytes: null,
+    decode_tps: 50,
+    output_tps: null,
+    latency_p50_ms: null,
+    latency_p95_ms: null,
+    context_size: null,
     measured_at: "2026-11-01T00:00:00Z",
     ...overrides,
   };
@@ -68,6 +74,12 @@ function submission(overrides: Partial<PublicBenchmarkSubmission>): PublicBenchm
     total: 100,
     pass_rate: 0.8,
     peak_mem_bytes: null,
+    peak_gpu_mem_bytes: null,
+    decode_tps: null,
+    output_tps: null,
+    latency_p50_ms: null,
+    latency_p95_ms: null,
+    context_size: null,
     hardware_label: "Apple M4 Max 64GB",
     hardware_class: "apple-m4-max-64g",
     visibility: "public",
@@ -97,11 +109,22 @@ function aggregate(overrides: Partial<PublicCommunityAggregate>): PublicCommunit
     sample_count: 3,
     contributor_count: 2,
     updated_at: "2026-11-06T00:00:00Z",
+    median_peak_mem_bytes: null,
+    median_peak_gpu_mem_bytes: null,
+    median_latency_p50_ms: null,
     ...overrides,
   };
 }
 
-const NO_FILTERS: BenchmarkFilters = { query: "", hardware: "all", platform: "all", reasoning: "all" };
+const NO_FILTERS: BenchmarkFilters = {
+  query: "",
+  hardware: "all",
+  platform: "all",
+  reasoning: "all",
+  engine: "all",
+  quant: "all",
+  suite: "all",
+};
 
 describe("buildHardwareIndex", () => {
   it("maps community hardware classes onto the same key as official labels", () => {
@@ -156,7 +179,7 @@ describe("sortRows", () => {
   });
 });
 
-describe("groupByArtifact", () => {
+describe("groupRows", () => {
   it("keeps one group per model led by its best configuration", () => {
     const hw = buildHardwareIndex([], [], []);
     const sorted = sortRows(
@@ -167,10 +190,73 @@ describe("groupByArtifact", () => {
       ],
       { key: "pass_rate", dir: "desc" },
     );
-    const groups = groupByArtifact(sorted);
+    const groups = groupRows(sorted, "model");
     expect(groups.map((g) => g.key)).toEqual(["model-a", "model-z"]);
     expect(groups[0].lead.key).toBe("official:3");
     expect(groups[0].rest.map((r) => r.key)).toEqual(["official:1"]);
+  });
+});
+
+describe("dimension grouping, facets and resource metrics", () => {
+  const GB = 1024 ** 3;
+  const hw = buildHardwareIndex([], [], []);
+  const rows = [
+    officialToRow(official({ id: "a", peak_mem_bytes: 8 * GB, latency_p50_ms: 900 }), hw),
+    officialToRow(
+      official({
+        id: "b",
+        engine: "vllm",
+        hardware_label: "RTX 4090 24GB",
+        peak_mem_bytes: 2 * GB,
+        peak_gpu_mem_bytes: 3 * GB,
+        latency_p50_ms: 400,
+      }),
+      hw,
+    ),
+    officialToRow(official({ id: "c", artifact_id: "model-z", quantization: "" }), hw),
+  ];
+
+  it("groups by hardware and engine with readable labels", () => {
+    const byHw = groupRows(rows, "hardware");
+    expect(byHw.map((g) => g.label)).toEqual(["Apple M4 Max 64GB", "RTX 4090 24GB"]);
+    expect(byHw[0].rest).toHaveLength(1);
+    expect(groupRows(rows, "engine").map((g) => g.key)).toEqual(["llama.cpp", "vllm"]);
+    expect(groupRows(rows, "none")).toHaveLength(3);
+  });
+
+  it("defaults to model grouping except on the submissions tab", () => {
+    expect(resolveGroupBy("auto", "official")).toBe("model");
+    expect(resolveGroupBy("auto", "submissions")).toBe("none");
+    expect(resolveGroupBy("engine", "submissions")).toBe("engine");
+  });
+
+  it("filters by engine and quantization facets", () => {
+    expect(filterRows(rows, { ...NO_FILTERS, engine: "vllm" }).map((r) => r.key)).toEqual(["official:b"]);
+    expect(filterRows(rows, { ...NO_FILTERS, quant: "unlabeled" }).map((r) => r.key)).toEqual(["official:c"]);
+    expect(facetOptions(rows, "quant")).toEqual([
+      { key: "q4_k_m", label: "Q4_K_M", count: 2 },
+      { key: "unlabeled", label: "未标注量化", count: 1 },
+    ]);
+  });
+
+  it("sorts by combined RAM + VRAM footprint ascending with missing values last", () => {
+    const sorted = sortRows(rows, { key: "memory", dir: "asc" });
+    expect(sorted.map((r) => r.key)).toEqual(["official:b", "official:a", "official:c"]);
+    expect(sortRows(rows, { key: "latency", dir: "asc" })[0].key).toBe("official:b");
+  });
+
+  it("summarizes lowest footprint, lowest latency and dimension coverage", () => {
+    const summary = summarize(rows, []);
+    expect(summary.lowestMemory).toMatchObject({ bytes: 5 * GB, ram: 2 * GB, vram: 3 * GB });
+    expect(summary.bestLatency).toMatchObject({ ms: 400, hardware: "RTX 4090 24GB" });
+    expect(summary.engineCount).toBe(2);
+    expect(summary.quantCount).toBe(1);
+  });
+
+  it("derives decode/output throughput for legacy submissions", () => {
+    const row = submissionToRow(submission({ speed_metric: "output_tps", speed_tps: 12 }), undefined, hw);
+    expect(row.outputTps).toBe(12);
+    expect(row.decodeTps).toBeNull();
   });
 });
 
@@ -199,7 +285,11 @@ describe("benchmark URL state", () => {
       tab: "aggregates" as const,
       query: "qwen",
       hardware: "apple-m4-max-64gb",
-      sort: "speed" as const,
+      engine: "vllm",
+      quant: "q4_k_m",
+      suite: "zh-core",
+      group: "hardware" as const,
+      sort: "memory" as const,
       dir: "asc" as const,
     };
     expect(parseViewState(serializeViewState(state))).toEqual(state);
@@ -207,7 +297,7 @@ describe("benchmark URL state", () => {
   });
 
   it("ignores unknown enum values", () => {
-    expect(parseViewState("tab=nope&sort=x&dir=up&platform=github")).toEqual(DEFAULT_VIEW_STATE);
+    expect(parseViewState("tab=nope&sort=x&dir=up&platform=github&group=chip")).toEqual(DEFAULT_VIEW_STATE);
   });
 });
 

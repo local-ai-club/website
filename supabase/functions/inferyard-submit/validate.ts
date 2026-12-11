@@ -28,6 +28,12 @@ export interface ValidSubmission {
   total: number | null;
   pass_rate: number | null;
   peak_mem_bytes: number | null;
+  peak_gpu_mem_bytes: number | null;
+  decode_tps: number | null;
+  output_tps: number | null;
+  latency_p50_ms: number | null;
+  latency_p95_ms: number | null;
+  context_size: number | null;
   hardware_label: string;
   hardware_class: string;
   visibility: "public" | "anonymous";
@@ -66,6 +72,16 @@ function nullableNumber(
   }
   if (integerOnly && !Number.isInteger(val)) throw new Error(`invalid_${key}`);
   return val;
+}
+
+function optionalNumber(
+  obj: Record<string, unknown>,
+  key: string,
+  min: number,
+  max: number,
+  integerOnly: boolean,
+): number | null {
+  return obj[key] === undefined ? null : nullableNumber(obj, key, min, max, integerOnly);
 }
 
 export function parseCommunitySubmission(raw: unknown): ValidSubmission {
@@ -126,6 +142,12 @@ export function parseCommunitySubmission(raw: unknown): ValidSubmission {
     total: nullableNumber(obj, "total", 1, 100000, true),
     pass_rate: nullableNumber(obj, "pass_rate", 0, 1, false),
     peak_mem_bytes: nullableNumber(obj, "peak_mem_bytes", 0, Number.MAX_SAFE_INTEGER, true),
+    peak_gpu_mem_bytes: optionalNumber(obj, "peak_gpu_mem_bytes", 0, Number.MAX_SAFE_INTEGER, true),
+    decode_tps: optionalNumber(obj, "decode_tps", 0.0001, 100000, false),
+    output_tps: optionalNumber(obj, "output_tps", 0.0001, 100000, false),
+    latency_p50_ms: optionalNumber(obj, "latency_p50_ms", 0, 86_400_000, false),
+    latency_p95_ms: optionalNumber(obj, "latency_p95_ms", 0, 86_400_000, false),
+    context_size: optionalNumber(obj, "context_size", 1, 10_000_000, true),
     hardware_label: hardwareLabel,
     hardware_class: hardwareClass,
     visibility,

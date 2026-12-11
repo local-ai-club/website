@@ -93,6 +93,12 @@ describe("parseOfficialCatalogBundle", () => {
             total: 120,
             pass_rate: 0.6583,
             speed_tps: 27.62,
+            output_tps: 24.1,
+            peak_mem_bytes: 20_547_846_144,
+            peak_gpu_mem_bytes: -5,
+            latency_p50_ms: 3100.2,
+            latency_p95_ms: 4823.7,
+            context_size: 8192,
             measured_at: "2026-12-08T06:16:34Z",
           },
         ],
@@ -121,6 +127,13 @@ describe("parseOfficialCatalogBundle", () => {
       ],
       reasoning_mode: "on",
       pass_rate: 0.6583,
+      decode_tps: 27.62,
+      output_tps: 24.1,
+      peak_mem_bytes: 20_547_846_144,
+      peak_gpu_mem_bytes: null,
+      latency_p50_ms: 3100.2,
+      latency_p95_ms: 4823.7,
+      context_size: 8192,
     });
     expect(rows[1]).toMatchObject({
       artifact_id: "model-qwen3-0.6b-q8",
@@ -137,6 +150,9 @@ describe("parseOfficialCatalogBundle", () => {
       ],
       reasoning_mode: "off",
       pass_rate: 0.5,
+      decode_tps: 120.5,
+      output_tps: null,
+      latency_p50_ms: null,
     });
   });
 
