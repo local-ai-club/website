@@ -10,9 +10,12 @@ import { isSupabaseBrowserConfigured } from "@/lib/supabase-browser";
 import { fetchPublicBenchmarkSvgs } from "@/modules/community/client-api";
 import type { PublicBenchmarkSvg } from "@/modules/community/contracts";
 import type { CatalogArtifactMeta } from "@/modules/community/official-catalog";
+import { mergeGalleryPage, type GalleryState } from "@/modules/community/gallery-paging";
 import { svgDataUri } from "@/modules/community/svg-thumb";
 
 const PAGE_SIZE = 24;
+
+const EMPTY_GALLERY: GalleryState<PublicBenchmarkSvg> = { rows: [], total: null, done: false };
 
 type Status = "unconfigured" | "loading" | "error" | "ready";
 
@@ -103,21 +106,12 @@ function GallerySkeleton() {
 
 export function PelicanGallery({ artifactMeta }: PelicanGalleryProps) {
   const configured = isSupabaseBrowserConfigured();
-  const [rows, setRows] = useState<PublicBenchmarkSvg[]>([]);
-  const [total, setTotal] = useState<number | null>(null);
+  const [gallery, setGallery] = useState<GalleryState<PublicBenchmarkSvg>>(EMPTY_GALLERY);
   const [status, setStatus] = useState<Status>(configured ? "loading" : "unconfigured");
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [active, setActive] = useState<PublicBenchmarkSvg | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-
-  const appendPage = (page: { rows: PublicBenchmarkSvg[]; total: number | null }) => {
-    setRows((prev) => {
-      const seen = new Set(prev.map(artworkKey));
-      return [...prev, ...page.rows.filter((row) => !seen.has(artworkKey(row)))];
-    });
-    if (page.total !== null) setTotal(page.total);
-  };
 
   useEffect(() => {
     if (!configured) return;
@@ -125,8 +119,7 @@ export function PelicanGallery({ artifactMeta }: PelicanGalleryProps) {
     void fetchPublicBenchmarkSvgs(0, PAGE_SIZE - 1)
       .then((page) => {
         if (!alive) return;
-        setRows(page.rows);
-        setTotal(page.total);
+        setGallery(mergeGalleryPage(EMPTY_GALLERY, page, PAGE_SIZE, artworkKey));
         setStatus("ready");
       })
       .catch((err: unknown) => {
@@ -143,10 +136,12 @@ export function PelicanGallery({ artifactMeta }: PelicanGalleryProps) {
     setLoadingMore(true);
     setError(null);
     fetchPublicBenchmarkSvgs(rows.length, rows.length + PAGE_SIZE - 1)
-      .then(appendPage)
+      .then((page) => setGallery((prev) => mergeGalleryPage(prev, page, PAGE_SIZE, artworkKey)))
       .catch((err: unknown) => setError(err instanceof Error ? err.message : "加载作品失败"))
       .finally(() => setLoadingMore(false));
   };
+
+  const { rows, total, done } = gallery;
 
   const titleOf = (row: PublicBenchmarkSvg) => artifactMeta[row.artifact_id]?.title || row.artifact_id;
 
@@ -186,8 +181,6 @@ export function PelicanGallery({ artifactMeta }: PelicanGalleryProps) {
     );
   }
 
-  const hasMore = total !== null ? rows.length < total : false;
-
   return (
     <div>
       <p className="mb-3 font-mono text-xs text-ink-3">
@@ -202,7 +195,7 @@ export function PelicanGallery({ artifactMeta }: PelicanGalleryProps) {
         </ul>
       </div>
       {error && <p className="mt-4 text-sm text-red">{error}</p>}
-      {hasMore && (
+      {!done && (
         <div className="mt-6 flex justify-center">
           <button
             type="button"
@@ -210,7 +203,7 @@ export function PelicanGallery({ artifactMeta }: PelicanGalleryProps) {
             disabled={loadingMore}
             className="border border-rule-strong px-4 py-2 font-mono text-xs text-ink-2 transition-colors duration-150 hover:border-ink hover:text-ink disabled:opacity-60"
           >
-            {loadingMore ? "加载中..." : `加载更多（已显示 ${rows.length} / ${total}）`}
+            {loadingMore ? "加载中..." : `加载更多（已显示 ${rows.length}${total !== null ? ` / ${total}` : ""}）`}
           </button>
         </div>
       )}
