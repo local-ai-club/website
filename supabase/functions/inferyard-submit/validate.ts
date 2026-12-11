@@ -21,6 +21,9 @@ export interface ValidSubmission {
   source_manifest_sha256: string;
   artifact_id: string;
   model_source_ref: string;
+  model_title: string;
+  model_quantization: string;
+  model_publisher: string;
   binding_confidence: "catalog_matched" | "unmatched_local";
   engine: string;
   backend: string;
@@ -172,6 +175,9 @@ export function parseCommunitySubmission(raw: unknown): ValidSubmission {
     source_manifest_sha256: rawSha,
     artifact_id: artifactId,
     model_source_ref: optString(obj, "model_source_ref", 320),
+    model_title: optString(obj, "model_title", 160),
+    model_quantization: optString(obj, "model_quantization", 64),
+    model_publisher: optString(obj, "model_publisher", 120),
     binding_confidence: binding,
     engine,
     backend,

@@ -229,6 +229,18 @@ export function aggregateToRow(
   };
 }
 
+function submittedModelMeta(row: PublicBenchmarkSubmission): CatalogArtifactMeta | undefined {
+  const title = row.model_title?.trim();
+  if (!title) return undefined;
+  return {
+    title,
+    quantization: row.model_quantization?.trim() ?? "",
+    model_publisher: row.model_publisher?.trim() ?? "",
+    artifact_publisher: "",
+    sources: [],
+  };
+}
+
 export function submissionToRow(
   row: PublicBenchmarkSubmission,
   meta: CatalogArtifactMeta | undefined,
@@ -238,7 +250,7 @@ export function submissionToRow(
   return {
     key: `submission:${row.id}`,
     artifactId: row.artifact_id,
-    meta,
+    meta: meta ?? submittedModelMeta(row),
     hardwareKey,
     hardwareLabel: row.hardware_label || hw.label(hardwareKey),
     engine: row.engine,

@@ -52,12 +52,22 @@ describe("community submission schema & edge validator parity", () => {
 
     const padded = { ...validPayload, scorer_version: " phase2.v3 " };
     expect(parseCommunitySubmission(padded)).toEqual(communitySubmissionInputSchema.parse(padded));
+
+    const withModel = {
+      ...validPayload,
+      model_title: " Qwen4-35B-A3B Balanced ",
+      model_quantization: "IQ3_XXS",
+      model_publisher: "Qwen",
+    };
+    expect(parseCommunitySubmission(withModel)).toEqual(communitySubmissionInputSchema.parse(withModel));
+    expect(parseCommunitySubmission(withModel)).toMatchObject({ model_title: "Qwen4-35B-A3B Balanced" });
   });
 
   it("rejects overlong sha256, overlong artifact_id, missing nullable metrics, and invalid mode in both", () => {
     const invalidCases: Record<string, unknown>[] = [
       { ...validPayload, source_manifest_sha256: "a".repeat(65) },
       { ...validPayload, artifact_id: "x".repeat(161) },
+      { ...validPayload, model_title: "x".repeat(161) },
       { ...validPayload, reasoning_mode: "auto" },
       { ...validPayload, note: "x".repeat(281) },
       { ...validPayload, visibility: null },

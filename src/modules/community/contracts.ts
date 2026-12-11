@@ -56,6 +56,9 @@ export const communitySubmissionInputSchema = z
     source_manifest_sha256: z.string().regex(/^[a-f0-9]{64}$/),
     artifact_id: z.string().trim().min(1).max(160),
     model_source_ref: z.string().trim().max(320).optional().default(""),
+    model_title: z.string().trim().max(160).optional().default(""),
+    model_quantization: z.string().trim().max(64).optional().default(""),
+    model_publisher: z.string().trim().max(120).optional().default(""),
     binding_confidence: z.enum(BINDING_CONFIDENCES).optional().default("catalog_matched"),
     engine: z.string().trim().min(1).max(64),
     backend: z.string().trim().min(1).max(64),
@@ -178,6 +181,9 @@ export interface PublicBenchmarkSubmission extends ReportMetrics {
   submitter_avatar_url: string | null;
   verified_at: string;
   created_at: string;
+  model_title?: string | null;
+  model_quantization?: string | null;
+  model_publisher?: string | null;
 }
 
 export interface PublicCommunityAggregate {
