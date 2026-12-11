@@ -9,7 +9,7 @@ export function FilterLayout({ summary, panel, results }: { summary: ReactNode; 
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="relative mt-8 grid items-start gap-x-10 lg:grid-cols-[17rem_minmax(0,1fr)]">
+    <div className="relative mt-8 grid items-start gap-x-10 lg:grid-cols-[17rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
       <span aria-hidden className="absolute inset-y-0 left-[calc(17rem+1.25rem)] hidden w-px bg-rule-strong lg:block" />
 
       <div className="contents">
