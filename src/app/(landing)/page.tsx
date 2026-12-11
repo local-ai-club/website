@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { LandingEntries } from "@/components/landing/landing-entries";
 import { LandingHero } from "@/components/landing/landing-hero";
 import { HardwareFeatureStack } from "@/components/landing/landing-sections";
 import { SiteFooter } from "@/components/site/site-footer";
@@ -52,6 +53,7 @@ export default function HomePage() {
 
       <main id="landing-main">
         <LandingHero />
+        <LandingEntries />
         <HardwareFeatureStack />
       </main>
 

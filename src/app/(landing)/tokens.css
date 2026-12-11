@@ -43,8 +43,8 @@
   --display-weight: 400;
   --body-weight: 300;
 
-  --radius-card: 4px;
-  --radius-pill: 999px;
+  --radius-card: 0;
+  --radius-pill: 0;
   --rule-hair: 1px;
   --tick: 10px;
   --shadow-card: none;
