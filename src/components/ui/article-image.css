@@ -184,6 +184,14 @@
   justify-content: flex-start;
 }
 
+.article-lightbox__stage--canvas {
+  background: var(--canvas);
+}
+
+.article-lightbox__stage--canvas .article-lightbox__img:not(.article-lightbox__img--zoomed) {
+  width: min(100%, 44rem);
+}
+
 .article-lightbox__img {
   display: block;
   width: auto;

@@ -1,7 +1,13 @@
-export const MAX_BODY_BYTES = 64 * 1024;
+export const MAX_SVG_OUTPUTS = 4;
+export const MAX_SVG_BYTES = 64 * 1024;
+export const MAX_BODY_BYTES = 64 * 1024 + MAX_SVG_OUTPUTS * MAX_SVG_BYTES * 2;
 export const MAX_SUBMISSIONS_PER_HOUR = 20;
+export const SVG_SUITE = "zh-svg-pelican";
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
+const SVG_CASE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const SVG_OPEN_TAG_RE = /<(?:[A-Za-z_][\w.-]*:)?svg[\s>/]/i;
+const SVG_FORBIDDEN_DECL_RE = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
 const SUPPORTED_SUITE_MAJORS: Record<string, string> = {
   "zh-core": "3",
   "zh-svg-pelican": "1",
@@ -38,6 +44,43 @@ export interface ValidSubmission {
   hardware_class: string;
   visibility: "public" | "anonymous";
   note: string;
+  svg_outputs: SvgOutput[];
+}
+
+export interface SvgOutput {
+  case_id: string;
+  svg: string;
+}
+
+function utf8Length(s: string): number {
+  return new TextEncoder().encode(s).byteLength;
+}
+
+export function isAcceptableSvg(svg: string): boolean {
+  return (
+    svg.trim().length > 0 &&
+    utf8Length(svg) <= MAX_SVG_BYTES &&
+    SVG_OPEN_TAG_RE.test(svg) &&
+    !SVG_FORBIDDEN_DECL_RE.test(svg)
+  );
+}
+
+function parseSvgOutputs(obj: Record<string, unknown>, suite: string): SvgOutput[] {
+  const raw = obj.svg_outputs;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_SVG_OUTPUTS) throw new Error("invalid_svg_outputs");
+  if (raw.length > 0 && suite !== SVG_SUITE) throw new Error("svg_outputs_not_allowed");
+  const seen = new Set<string>();
+  return raw.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("invalid_svg_outputs");
+    const { case_id: caseId, svg } = item as Record<string, unknown>;
+    if (typeof caseId !== "string" || !SVG_CASE_ID_RE.test(caseId) || seen.has(caseId)) {
+      throw new Error("invalid_svg_outputs");
+    }
+    if (typeof svg !== "string" || !isAcceptableSvg(svg)) throw new Error("invalid_svg_outputs");
+    seen.add(caseId);
+    return { case_id: caseId, svg };
+  });
 }
 
 function reqString(obj: Record<string, unknown>, key: string, maxLen: number): string {
@@ -152,5 +195,6 @@ export function parseCommunitySubmission(raw: unknown): ValidSubmission {
     hardware_class: hardwareClass,
     visibility,
     note: optString(obj, "note", 280),
+    svg_outputs: parseSvgOutputs(obj, suite),
   };
 }

@@ -6,6 +6,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import type {
   MyBenchmarkSubmission,
   PublicBenchmarkSubmission,
+  PublicBenchmarkSvg,
   PublicCommunityAggregate,
   PublicUserProfile,
   SubmissionVisibility,
@@ -229,4 +230,24 @@ export async function fetchPublicBenchmarks(): Promise<PublicBenchmarksResult> {
     aggregateTotal: aggregates.total,
     submissionTotal: submissions.total,
   };
+}
+
+const SVG_GALLERY_COLUMNS =
+  "submission_id, case_id, svg, artifact_id, engine, backend, bundle_version, reasoning_mode, speed_metric, speed_tps, hardware_label, hardware_class, submitter_login, submitter_avatar_url, verified_at";
+
+export async function fetchPublicBenchmarkSvgs(
+  from: number,
+  to: number,
+): Promise<{ rows: PublicBenchmarkSvg[]; total: number | null }> {
+  const client = getSupabaseBrowserClient();
+  if (!client) return { rows: [], total: 0 };
+  const { data, error, count } = await client
+    .from("public_benchmark_svgs")
+    .select(SVG_GALLERY_COLUMNS, from === 0 ? { count: "exact" } : undefined)
+    .order("verified_at", { ascending: false })
+    .order("submission_id", { ascending: false })
+    .order("case_id")
+    .range(from, to);
+  if (error) throw new Error(error.message);
+  return { rows: (data ?? []) as unknown as PublicBenchmarkSvg[], total: count };
 }

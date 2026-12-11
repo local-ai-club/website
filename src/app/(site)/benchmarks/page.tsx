@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { BenchmarksView } from "@/components/site/benchmarks-view";
 import { fetchOfficialCatalogData } from "@/modules/community/official-catalog";
@@ -23,6 +24,9 @@ export default async function BenchmarksPage() {
             汇总 InferYard 官方基线实测与社区成员提交的实测记录。模型文件、硬件、推理引擎与推理模式都相同的结果才会放在一起比较。
           </p>
         </div>
+        <Link href="/benchmarks/pelican" className="shrink-0 font-mono text-xs text-ink-3 hover:text-seal">
+          鹈鹕画廊 →
+        </Link>
       </header>
       <BenchmarksView officialBenchmarks={officialBenchmarks} artifactMeta={artifactMeta} />
     </section>
