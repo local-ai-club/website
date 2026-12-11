@@ -11,6 +11,7 @@ import type {
   SubmissionVisibility,
   UserProfileRecord,
 } from "@/modules/community/contracts";
+import { fetchAllPages } from "@/modules/community/paged-fetch";
 
 function requireClient() {
   const client = getSupabaseBrowserClient();
@@ -151,32 +152,52 @@ export async function fetchPublicUserSubmissions(login: string): Promise<PublicB
   return (data ?? []) as PublicBenchmarkSubmission[];
 }
 
-export async function fetchPublicBenchmarks(): Promise<{
+export interface PublicBenchmarksResult {
   aggregates: PublicCommunityAggregate[];
   submissions: PublicBenchmarkSubmission[];
-}> {
+  aggregateTotal: number;
+  submissionTotal: number;
+}
+
+const AGGREGATE_COLUMNS =
+  "artifact_id, hardware_class, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, median_tps, p25_tps, p75_tps, median_pass_rate, sample_count, contributor_count, updated_at";
+const SUBMISSION_COLUMNS =
+  "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, verified_at, created_at";
+
+export async function fetchPublicBenchmarks(): Promise<PublicBenchmarksResult> {
   const client = getSupabaseBrowserClient();
-  if (!client) return { aggregates: [], submissions: [] };
-  const [aggRes, subRes] = await Promise.all([
-    client
-      .from("public_community_aggregates")
-      .select(
-        "artifact_id, hardware_class, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, median_tps, p25_tps, p75_tps, median_pass_rate, sample_count, contributor_count, updated_at",
-      )
-      .order("sample_count", { ascending: false })
-      .limit(200),
-    client
-      .from("public_benchmark_submissions")
-      .select(
-        "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, verified_at, created_at",
-      )
-      .order("verified_at", { ascending: false })
-      .limit(200),
+  if (!client) return { aggregates: [], submissions: [], aggregateTotal: 0, submissionTotal: 0 };
+  const [aggregates, submissions] = await Promise.all([
+    fetchAllPages<PublicCommunityAggregate>(async (from, to, withCount) => {
+      const res = await client
+        .from("public_community_aggregates")
+        .select(AGGREGATE_COLUMNS, withCount ? { count: "exact" } : undefined)
+        .order("sample_count", { ascending: false })
+        .order("artifact_id")
+        .order("hardware_class")
+        .order("engine")
+        .order("backend")
+        .order("suite")
+        .order("bundle_version")
+        .order("reasoning_mode")
+        .order("speed_metric")
+        .range(from, to);
+      return { data: res.data as PublicCommunityAggregate[] | null, error: res.error, count: res.count };
+    }),
+    fetchAllPages<PublicBenchmarkSubmission>(async (from, to, withCount) => {
+      const res = await client
+        .from("public_benchmark_submissions")
+        .select(SUBMISSION_COLUMNS, withCount ? { count: "exact" } : undefined)
+        .order("verified_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to);
+      return { data: res.data as PublicBenchmarkSubmission[] | null, error: res.error, count: res.count };
+    }),
   ]);
-  if (aggRes.error) throw new Error(aggRes.error.message);
-  if (subRes.error) throw new Error(subRes.error.message);
   return {
-    aggregates: (aggRes.data ?? []) as PublicCommunityAggregate[],
-    submissions: (subRes.data ?? []) as PublicBenchmarkSubmission[],
+    aggregates: aggregates.rows,
+    submissions: submissions.rows,
+    aggregateTotal: aggregates.total,
+    submissionTotal: submissions.total,
   };
 }

@@ -1,390 +1,333 @@
-import Link from "next/link";
+import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
+import { useState } from "react";
 
 import {
-  ModelAuthorCell,
-  ModelHomepageCell,
-} from "@/components/site/benchmarks-model-cells";
+  HardwareBlock,
+  PassRateBlock,
+  SpeedBlock,
+  TrailingBlock,
+} from "@/components/site/benchmarks-cells";
+import { ModelIdentity } from "@/components/site/benchmarks-model-cells";
+import { Button } from "@/components/ui/button";
 import type {
-  PublicBenchmarkSubmission,
-  PublicCommunityAggregate,
-} from "@/modules/community/contracts";
-import type {
-  CatalogArtifactMeta,
-  OfficialBenchmarkEntry,
-} from "@/modules/community/official-catalog";
+  BenchmarkGroup,
+  BenchmarkRow,
+  BenchmarkSort,
+  BenchmarkTab,
+  SortKey,
+} from "@/modules/community/benchmark-rows";
+
+export const BENCHMARK_PAGE_SIZE = 20;
+
+const COLUMN_LABELS: Record<BenchmarkTab, { pass: string; speed: string; trailing: string }> = {
+  official: { pass: "通过率", speed: "速度", trailing: "实测日期" },
+  aggregates: { pass: "中位通过率", speed: "中位速度", trailing: "样本 / 更新" },
+  submissions: { pass: "通过率", speed: "速度", trailing: "贡献者 / 日期" },
+};
+
+interface BenchmarkTableProps {
+  kind: BenchmarkTab;
+  groups: BenchmarkGroup[];
+  showRank: boolean;
+  sort: BenchmarkSort;
+  onSort: (key: SortKey) => void;
+  unit: string;
+}
 
 function formatRank(index: number): string {
   return String(index + 1).padStart(2, "0");
 }
 
-function formatMetricShort(metric: string): string {
-  return metric === "output_tps" ? "output" : "decode";
+function rankClass(index: number): string {
+  return index < 3 ? "text-seal" : "text-ink-3";
 }
 
-function formatDateCell(iso: string): string {
-  return iso ? iso.slice(0, 10) : "—";
-}
-
-function formatHardwareFallback(hardwareClass: string): string {
-  return hardwareClass
-    .split("-")
-    .filter(Boolean)
-    .map((part) => {
-      if (/^\d+(gb|g)$/i.test(part)) return part.toUpperCase();
-      if (/^(m\d+|rtx|gtx|rx|cpu|gpu)$/i.test(part)) return part.toUpperCase();
-      return part.charAt(0).toUpperCase() + part.slice(1);
-    })
-    .join(" ");
-}
-
-function PassRateCell({
-  passRate,
-  passed,
-  total,
-}: {
-  passRate: number | null;
-  passed?: number | null;
-  total?: number | null;
-}) {
-  const pct = passRate !== null ? Math.min(100, Math.max(0, passRate * 100)) : null;
+function RowIdentity({ row }: { row: BenchmarkRow }) {
   return (
-    <td className="w-36 whitespace-nowrap py-3.5 pr-4 text-right align-top">
-      {pct !== null ? (
-        <div className="ml-auto w-28">
-          <div className="flex items-baseline justify-end gap-1.5 font-mono tabular-nums">
-            <span className="text-sm text-ink">{pct.toFixed(1)}%</span>
-            {passed !== undefined && passed !== null && total !== undefined && total !== null ? (
-              <span className="text-[11px] text-ink-3">
-                {passed}/{total}
-              </span>
-            ) : null}
-          </div>
-          <div className="mt-1.5 h-[2px] w-full bg-rule">
-            <div className="h-full bg-seal" style={{ width: `${pct.toFixed(1)}%` }} />
-          </div>
-        </div>
-      ) : (
-        <span className="font-mono text-xs text-ink-3">—</span>
-      )}
-    </td>
+    <ModelIdentity
+      artifactId={row.artifactId}
+      title={row.meta?.title}
+      quantization={row.meta?.quantization}
+      modelPublisher={row.meta?.model_publisher}
+      artifactPublisher={row.meta?.artifact_publisher}
+      sources={row.meta?.sources}
+    />
   );
 }
 
-function SpeedCell({
-  tps,
-  metric,
-  rangeHint,
+function ExpandToggle({
+  count,
+  expanded,
+  onToggle,
 }: {
-  tps: number | null;
-  metric: string;
-  rangeHint?: string | null;
+  count: number;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   return (
-    <td className="w-32 whitespace-nowrap py-3.5 pr-4 text-right align-top font-mono tabular-nums">
-      {tps !== null ? (
-        <>
-          <div className="text-sm text-ink">
-            {tps.toFixed(1)}
-            <span className="ml-1 text-[11px] text-ink-3">tok/s</span>
-          </div>
-          <div className="mt-0.5 text-[11px] text-ink-3">
-            {formatMetricShort(metric)}
-            {rangeHint ? ` · ${rangeHint}` : ""}
-          </div>
-        </>
-      ) : (
-        <span className="text-xs text-ink-3">—</span>
-      )}
-    </td>
+    <button
+      type="button"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      className="mt-2 inline-flex cursor-pointer items-center gap-1 font-mono text-[11px] text-ink-3 transition-colors duration-150 hover:text-seal"
+    >
+      <ChevronDown
+        aria-hidden="true"
+        className={`h-3.5 w-3.5 transition-transform duration-150 ${expanded ? "rotate-180" : ""}`}
+        strokeWidth={1.5}
+      />
+      {expanded ? "收起其他配置" : `另有 ${count} 个硬件 / 引擎配置`}
+    </button>
   );
 }
 
-function SectionBar({ title, note }: { title: string; note: string }) {
+function SortHeader({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string;
+  sortKey: SortKey;
+  sort: BenchmarkSort;
+  onSort: (key: SortKey) => void;
+  className: string;
+}) {
+  const active = sort.key === sortKey;
+  const Icon = sort.dir === "asc" ? ArrowUp : ArrowDown;
   return (
-    <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-      <h2 className="text-[22px] font-normal leading-[28px] tracking-[-0.02em] text-ink">{title}</h2>
-      <span className="font-mono text-xs tracking-[0.08em] text-ink-3">{note}</span>
+    <th
+      aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+      className={`whitespace-nowrap py-2.5 font-normal ${className}`}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        className={`inline-flex cursor-pointer items-center gap-1 tracking-[0.12em] transition-colors duration-150 hover:text-ink ${
+          active ? "text-ink" : ""
+        }`}
+      >
+        {label}
+        <Icon
+          aria-hidden="true"
+          className={`h-3 w-3 ${active ? "opacity-100" : "opacity-0"}`}
+          strokeWidth={1.5}
+        />
+      </button>
+    </th>
+  );
+}
+
+function DesktopTable({
+  kind,
+  groups,
+  showRank,
+  sort,
+  onSort,
+  expanded,
+  onToggle,
+}: Omit<BenchmarkTableProps, "unit"> & { expanded: Set<string>; onToggle: (key: string) => void }) {
+  const labels = COLUMN_LABELS[kind];
+  return (
+    <div className="hidden overflow-x-auto @min-[52rem]:block">
+      <table className="w-full border-collapse border-y border-ink text-left text-sm">
+        <thead>
+          <tr className="border-b border-rule-strong font-mono text-[11px] tracking-[0.12em] text-ink-3">
+            {showRank && <th className="w-10 whitespace-nowrap py-2.5 pl-1 pr-3 font-normal">#</th>}
+            <th className={`whitespace-nowrap py-2.5 pr-4 font-normal ${showRank ? "" : "pl-1"}`}>
+              模型 / 作者
+            </th>
+            <th className="whitespace-nowrap py-2.5 pr-4 font-normal">硬件与运行环境</th>
+            <SortHeader label={labels.pass} sortKey="pass_rate" sort={sort} onSort={onSort} className="w-36 pr-4" />
+            <SortHeader label={labels.speed} sortKey="speed" sort={sort} onSort={onSort} className="w-32 pr-4" />
+            <SortHeader label={labels.trailing} sortKey="date" sort={sort} onSort={onSort} className="w-32 pr-1" />
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((group, idx) => {
+            const open = expanded.has(group.key);
+            const rows = open ? [group.lead, ...group.rest] : [group.lead];
+            return rows.map((row, subIdx) => {
+              const isLead = subIdx === 0;
+              return (
+                <tr
+                  key={row.key}
+                  className={`border-b border-rule transition-colors duration-150 last:border-b-0 hover:bg-seal-tint/30 ${
+                    isLead ? "" : "bg-seal-tint/10"
+                  }`}
+                >
+                  {showRank && (
+                    <td
+                      className={`whitespace-nowrap py-3.5 pl-1 pr-3 align-top font-mono text-xs tabular-nums ${rankClass(idx)}`}
+                    >
+                      {isLead ? formatRank(idx) : ""}
+                    </td>
+                  )}
+                  <td className={`min-w-[240px] py-3.5 pr-4 align-top ${showRank ? "" : "pl-1"}`}>
+                    {isLead ? (
+                      <>
+                        <RowIdentity row={row} />
+                        {group.rest.length > 0 && (
+                          <ExpandToggle
+                            count={group.rest.length}
+                            expanded={open}
+                            onToggle={() => onToggle(group.key)}
+                          />
+                        )}
+                      </>
+                    ) : (
+                      <span className="pl-4 font-mono text-[11px] text-ink-3">↳ 同一模型</span>
+                    )}
+                  </td>
+                  <td className="min-w-[200px] py-3.5 pr-4 align-top">
+                    <HardwareBlock row={row} />
+                  </td>
+                  <td className="w-36 py-3.5 pr-4 align-top">
+                    <PassRateBlock row={row} />
+                  </td>
+                  <td className="w-32 whitespace-nowrap py-3.5 pr-4 align-top">
+                    <SpeedBlock row={row} />
+                  </td>
+                  <td className="w-32 whitespace-nowrap py-3.5 pr-1 align-top">
+                    <TrailingBlock row={row} kind={kind} />
+                  </td>
+                </tr>
+              );
+            });
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-export function OfficialBenchmarksTable({ rows }: { rows: OfficialBenchmarkEntry[] }) {
+function MetricsRow({ row, kind }: { row: BenchmarkRow; kind: BenchmarkTab }) {
+  const labels = COLUMN_LABELS[kind];
   return (
-    <section>
-      <SectionBar title="官方目录基线实测" note={`共 ${rows.length} 条 · 同步自 R2 官方目录`} />
-
-      {rows.length === 0 ? (
-        <div className="border-y border-rule py-10 text-sm text-ink-2">
-          没有符合当前条件的官方基线实测记录。
+    <dl className="mt-3 grid grid-cols-3 gap-3">
+      {(
+        [
+          [labels.pass, <PassRateBlock key="p" row={row} />],
+          [labels.speed, <SpeedBlock key="s" row={row} />],
+          [labels.trailing, <TrailingBlock key="t" row={row} kind={kind} />],
+        ] as const
+      ).map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className="mb-1 font-mono text-[11px] tracking-[0.08em] text-ink-3">{label}</dt>
+          <dd>{value}</dd>
         </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse border-y border-ink text-left text-sm">
-            <thead>
-              <tr className="border-b border-rule-strong font-mono text-[11px] tracking-[0.12em] text-ink-3">
-                <th className="w-10 whitespace-nowrap py-2.5 pl-1 pr-3 font-normal">#</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型 / 作者</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型主页</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">硬件与运行环境</th>
-                <th className="w-36 whitespace-nowrap py-2.5 pr-4 text-right font-normal">通过率</th>
-                <th className="w-32 whitespace-nowrap py-2.5 pr-4 text-right font-normal">速度</th>
-                <th className="w-28 whitespace-nowrap py-2.5 pr-1 text-right font-normal">实测日期</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, idx) => (
-                <tr
-                  key={row.id}
-                  className="border-b border-rule transition-colors duration-150 last:border-b-0 hover:bg-seal-tint/30"
-                >
-                  <td
-                    className={`whitespace-nowrap py-3.5 pl-1 pr-3 align-top font-mono text-xs tabular-nums ${
-                      idx < 3 ? "text-seal" : "text-ink-3"
-                    }`}
-                  >
-                    {formatRank(idx)}
-                  </td>
-                  <ModelAuthorCell
-                    artifactId={row.artifact_id}
-                    title={row.model_title}
-                    quantization={row.quantization}
-                    modelPublisher={row.model_publisher}
-                    artifactPublisher={row.artifact_publisher}
-                    sources={row.sources}
-                  />
-                  <ModelHomepageCell sources={row.sources} />
-                  <td className="py-3.5 pr-4 align-top">
-                    <div className="whitespace-nowrap text-[13px] leading-snug text-ink-2">
-                      {row.hardware_label}
-                    </div>
-                    <div className="mt-1 flex items-center gap-2 whitespace-nowrap font-mono text-[11px] text-ink-3">
-                      <span>
-                        {row.engine} · {row.backend}
-                      </span>
-                      <span aria-hidden="true">/</span>
-                      <span>
-                        {row.suite} {row.bundle_version}
-                      </span>
-                      {row.reasoning_mode === "on" && <span className="text-seal">· 推理 ON</span>}
-                    </div>
-                  </td>
-                  <PassRateCell passRate={row.pass_rate} passed={row.passed} total={row.total} />
-                  <SpeedCell tps={row.speed_tps} metric={row.speed_metric} />
-                  <td className="w-28 whitespace-nowrap py-3.5 pr-1 text-right align-top font-mono text-xs tabular-nums text-ink-3">
-                    {formatDateCell(row.measured_at)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+      ))}
+    </dl>
   );
 }
 
-export function CommunityAggregatesTable({
-  rows,
-  artifactMeta = {},
-  hardwareLabels = {},
-}: {
-  rows: PublicCommunityAggregate[];
-  artifactMeta?: Record<string, CatalogArtifactMeta>;
-  hardwareLabels?: Record<string, string>;
+function MobileCards({
+  kind,
+  groups,
+  showRank,
+  expanded,
+  onToggle,
+}: Pick<BenchmarkTableProps, "kind" | "groups" | "showRank"> & {
+  expanded: Set<string>;
+  onToggle: (key: string) => void;
 }) {
   return (
-    <section>
-      <SectionBar title="社区同硬件聚合中位数" note={`共 ${rows.length} 个分桶 · 实时汇总`} />
-
-      {rows.length === 0 ? (
-        <div className="border-y border-rule py-8 text-sm text-ink-2">
-          暂无已收录的社区聚合实测。在 InferYard Studio 或 CLI 登录并分享已封存测评后，经核实即可在此分桶汇总。
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse border-y border-ink text-left text-sm">
-            <thead>
-              <tr className="border-b border-rule-strong font-mono text-[11px] tracking-[0.12em] text-ink-3">
-                <th className="w-10 whitespace-nowrap py-2.5 pl-1 pr-3 font-normal">#</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型 / 作者</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型主页</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">硬件与运行环境</th>
-                <th className="w-36 whitespace-nowrap py-2.5 pr-4 text-right font-normal">中位通过率</th>
-                <th className="w-32 whitespace-nowrap py-2.5 pr-4 text-right font-normal">中位速度</th>
-                <th className="w-28 whitespace-nowrap py-2.5 pr-1 text-right font-normal">样本 / 贡献者</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, idx) => {
-                const key = [
-                  row.artifact_id,
-                  row.hardware_class,
-                  row.engine,
-                  row.backend,
-                  row.suite,
-                  row.bundle_version,
-                  row.scorer_version,
-                  row.reasoning_mode,
-                  row.speed_metric,
-                ].join("|");
-                const meta = artifactMeta[row.artifact_id];
-                const hwDisplay =
-                  hardwareLabels[row.hardware_class] ?? formatHardwareFallback(row.hardware_class);
-                const rangeHint =
-                  row.sample_count > 1 && row.p25_tps !== null && row.p75_tps !== null
-                    ? `${row.p25_tps.toFixed(0)}–${row.p75_tps.toFixed(0)}`
-                    : null;
-                return (
-                  <tr
-                    key={key}
-                    className="border-b border-rule transition-colors duration-150 last:border-b-0 hover:bg-seal-tint/30"
-                  >
-                    <td
-                      className={`whitespace-nowrap py-3.5 pl-1 pr-3 align-top font-mono text-xs tabular-nums ${
-                        idx < 3 ? "text-seal" : "text-ink-3"
-                      }`}
-                    >
-                      {formatRank(idx)}
-                    </td>
-                    <ModelAuthorCell
-                      artifactId={row.artifact_id}
-                      title={meta?.title}
-                      quantization={meta?.quantization}
-                      modelPublisher={meta?.model_publisher}
-                      artifactPublisher={meta?.artifact_publisher}
-                      sources={meta?.sources}
+    <ul className="border-y border-ink @min-[52rem]:hidden">
+      {groups.map((group, idx) => {
+        const open = expanded.has(group.key);
+        return (
+          <li key={group.key} className="border-b border-rule py-4 last:border-b-0">
+            <div className="flex gap-3">
+              {showRank && (
+                <span className={`pt-0.5 font-mono text-xs tabular-nums ${rankClass(idx)}`}>
+                  {formatRank(idx)}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <RowIdentity row={group.lead} />
+                <div className="mt-3">
+                  <HardwareBlock row={group.lead} />
+                </div>
+                <MetricsRow row={group.lead} kind={kind} />
+                {group.rest.length > 0 && (
+                  <>
+                    <ExpandToggle
+                      count={group.rest.length}
+                      expanded={open}
+                      onToggle={() => onToggle(group.key)}
                     />
-                    <ModelHomepageCell sources={meta?.sources} />
-                    <td className="py-3.5 pr-4 align-top">
-                      <div className="whitespace-nowrap text-[13px] leading-snug text-ink-2">
-                        {hwDisplay}
-                      </div>
-                      <div className="mt-1 flex items-center gap-2 whitespace-nowrap font-mono text-[11px] text-ink-3">
-                        <span>
-                          {row.engine} · {row.backend}
-                        </span>
-                        <span aria-hidden="true">/</span>
-                        <span>
-                          {row.suite} {row.bundle_version}
-                        </span>
-                        {row.reasoning_mode === "on" && <span className="text-seal">· 推理 ON</span>}
-                      </div>
-                    </td>
-                    <PassRateCell passRate={row.median_pass_rate} />
-                    <SpeedCell tps={row.median_tps} metric={row.speed_metric} rangeHint={rangeHint} />
-                    <td className="w-28 whitespace-nowrap py-3.5 pr-1 text-right align-top font-mono tabular-nums">
-                      <div className="text-xs text-seal">
-                        n={row.sample_count} · {row.contributor_count} 人
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-ink-3">
-                        {formatDateCell(row.updated_at)}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+                    {open && (
+                      <ul className="mt-3 space-y-4 border-l border-rule pl-3">
+                        {group.rest.map((row) => (
+                          <li key={row.key}>
+                            <HardwareBlock row={row} />
+                            <MetricsRow row={row} kind={kind} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-export function CommunitySubmissionsTable({
-  rows,
-  artifactMeta = {},
-}: {
-  rows: PublicBenchmarkSubmission[];
-  artifactMeta?: Record<string, CatalogArtifactMeta>;
-}) {
-  return (
-    <section>
-      <SectionBar title="最新收录社区实测" note={`共 ${rows.length} 条`} />
+export function BenchmarkTable({ kind, groups, showRank, sort, onSort, unit }: BenchmarkTableProps) {
+  const [visible, setVisible] = useState(BENCHMARK_PAGE_SIZE);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
-      {rows.length === 0 ? (
-        <div className="border-y border-rule py-8 text-sm text-ink-2">
-          暂无已收录的社区单条实测记录。
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse border-y border-ink text-left text-sm">
-            <thead>
-              <tr className="border-b border-rule-strong font-mono text-[11px] tracking-[0.12em] text-ink-3">
-                <th className="w-10 whitespace-nowrap py-2.5 pl-1 pr-3 font-normal">#</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型 / 作者</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">模型主页</th>
-                <th className="whitespace-nowrap py-2.5 pr-4 font-normal">硬件与运行环境</th>
-                <th className="w-36 whitespace-nowrap py-2.5 pr-4 text-right font-normal">通过率</th>
-                <th className="w-32 whitespace-nowrap py-2.5 pr-4 text-right font-normal">速度</th>
-                <th className="w-28 whitespace-nowrap py-2.5 pr-1 text-right font-normal">贡献者 / 日期</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, idx) => {
-                const meta = artifactMeta[row.artifact_id];
-                return (
-                  <tr
-                    key={row.id}
-                    className="border-b border-rule transition-colors duration-150 last:border-b-0 hover:bg-seal-tint/30"
-                  >
-                    <td
-                      className={`whitespace-nowrap py-3.5 pl-1 pr-3 align-top font-mono text-xs tabular-nums ${
-                        idx < 3 ? "text-seal" : "text-ink-3"
-                      }`}
-                    >
-                      {formatRank(idx)}
-                    </td>
-                    <ModelAuthorCell
-                      artifactId={row.artifact_id}
-                      title={meta?.title}
-                      quantization={meta?.quantization}
-                      modelPublisher={meta?.model_publisher}
-                      artifactPublisher={meta?.artifact_publisher}
-                      sources={meta?.sources}
-                    />
-                    <ModelHomepageCell sources={meta?.sources} />
-                    <td className="py-3.5 pr-4 align-top">
-                      <div className="whitespace-nowrap text-[13px] leading-snug text-ink-2">
-                        {row.hardware_label}
-                      </div>
-                      <div className="mt-1 flex items-center gap-2 whitespace-nowrap font-mono text-[11px] text-ink-3">
-                        <span>
-                          {row.engine} · {row.backend}
-                        </span>
-                        <span aria-hidden="true">/</span>
-                        <span>
-                          {row.suite} {row.bundle_version}
-                        </span>
-                        {row.reasoning_mode === "on" && <span className="text-seal">· 推理 ON</span>}
-                      </div>
-                    </td>
-                    <PassRateCell passRate={row.pass_rate} passed={row.passed} total={row.total} />
-                    <SpeedCell tps={row.speed_tps} metric={row.speed_metric} />
-                    <td className="w-28 whitespace-nowrap py-3.5 pr-1 text-right align-top font-mono tabular-nums">
-                      <div className="text-xs">
-                        {row.submitter_login ? (
-                          <Link
-                            href={`/u?login=${encodeURIComponent(row.submitter_login)}` as "/u"}
-                            className="text-seal no-underline hover:underline"
-                          >
-                            @{row.submitter_login}
-                          </Link>
-                        ) : (
-                          <span className="text-ink-3">匿名贡献者</span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-ink-3">
-                        {formatDateCell(row.verified_at || row.created_at)}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+  const onToggle = (key: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const shown = groups.slice(0, visible);
+  const remaining = groups.length - shown.length;
+
+  return (
+    <div className="@container">
+      <DesktopTable
+        kind={kind}
+        groups={shown}
+        showRank={showRank}
+        sort={sort}
+        onSort={onSort}
+        expanded={expanded}
+        onToggle={onToggle}
+      />
+      <MobileCards
+        kind={kind}
+        groups={shown}
+        showRank={showRank}
+        expanded={expanded}
+        onToggle={onToggle}
+      />
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <span className="font-mono text-xs text-ink-3">
+          已显示 {shown.length} / {groups.length} {unit}
+        </span>
+        {remaining > 0 && (
+          <div className="flex items-center gap-2">
+            <Button size="sm" onClick={() => setVisible((v) => v + BENCHMARK_PAGE_SIZE)}>
+              再显示 {Math.min(BENCHMARK_PAGE_SIZE, remaining)} {unit}
+            </Button>
+            {remaining > BENCHMARK_PAGE_SIZE && (
+              <Button size="sm" variant="ghost" onClick={() => setVisible(groups.length)}>
+                全部显示
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

@@ -1,32 +1,38 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useMemo } from "react";
 
+import { BenchmarksSummaryBar } from "@/components/site/benchmarks-summary";
+import { BenchmarkTable } from "@/components/site/benchmarks-tables";
 import {
-  CommunityAggregatesTable,
-  CommunitySubmissionsTable,
-  OfficialBenchmarksTable,
-} from "@/components/site/benchmarks-tables";
+  BenchmarksTabs,
+  benchmarkPanelId,
+  benchmarkTabId,
+  type BenchmarkTabItem,
+} from "@/components/site/benchmarks-tabs";
+import { BenchmarksToolbar } from "@/components/site/benchmarks-toolbar";
+import { useBenchmarkData, type CommunityStatus } from "@/components/site/use-benchmark-data";
+import { useBenchmarkUrlState } from "@/components/site/use-benchmark-url-state";
+import { SearchParamsSync } from "@/components/ui/search-params-sync";
 import {
-  BenchmarksToolbar,
-  type PlatformFilter,
-  type ReasoningFilter,
+  aggregateToRow,
+  buildHardwareIndex,
+  filterRows,
+  groupByArtifact,
+  hardwareOptions,
+  officialToRow,
+  sortRows,
+  submissionToRow,
+  summarize,
+  toSingletonGroups,
+  type BenchmarkGroup,
+  type BenchmarkTab,
   type SortKey,
-  type SourceFilter,
-} from "@/components/site/benchmarks-toolbar";
-import { isSupabaseBrowserConfigured } from "@/lib/supabase-browser";
-import { fetchPublicBenchmarks } from "@/modules/community/client-api";
+} from "@/modules/community/benchmark-rows";
+import { DEFAULT_VIEW_STATE, hasActiveFilters } from "@/modules/community/benchmark-url-state";
 import type {
-  PublicBenchmarkSubmission,
-  PublicCommunityAggregate,
-} from "@/modules/community/contracts";
-import {
-  fetchOfficialCatalogBrowser,
-  hasModelPlatform,
-  matchesArtifactSearch,
-  type CatalogArtifactMeta,
-  type OfficialBenchmarkEntry,
-  type OfficialCatalogData,
+  CatalogArtifactMeta,
+  OfficialBenchmarkEntry,
 } from "@/modules/community/official-catalog";
 
 interface BenchmarksViewProps {
@@ -34,389 +40,195 @@ interface BenchmarksViewProps {
   artifactMeta?: Record<string, CatalogArtifactMeta>;
 }
 
-function normalizeHardwareKey(label: string): string {
-  return (
-    label
-      .trim()
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, "-")
-      .replace(/^-+|-+$/g, "") || "unknown"
-  );
-}
+const TAB_META: Record<BenchmarkTab, { tab: string; title: string; unit: string; rowUnit: string }> = {
+  official: { tab: "官方基线", title: "官方目录基线实测", unit: "个模型", rowUnit: "条" },
+  aggregates: { tab: "社区聚合", title: "社区同硬件聚合中位数", unit: "个模型", rowUnit: "个分桶" },
+  submissions: { tab: "社区明细", title: "最新收录社区实测", unit: "条", rowUnit: "条" },
+};
 
-function compareBySortKey(
-  sortBy: SortKey,
-  a: { passRate: number | null; speed: number | null; date: string },
-  b: { passRate: number | null; speed: number | null; date: string },
-): number {
-  if (sortBy === "speed") {
-    const diff = (b.speed ?? -1) - (a.speed ?? -1);
-    if (Math.abs(diff) > 1e-9) return diff;
-  } else if (sortBy === "date") {
-    const diff = b.date.localeCompare(a.date);
-    if (diff !== 0) return diff;
+const EMPTY_TEXT: Record<BenchmarkTab, string> = {
+  official: "没有符合当前条件的官方基线实测记录。",
+  aggregates:
+    "暂无符合条件的社区聚合实测。在 InferYard Studio 或 CLI 登录并分享已封存测评后，经核实即可在此分桶汇总。",
+  submissions: "暂无符合条件的社区单条实测记录。",
+};
+
+function CommunityNotice({ status, error }: { status: CommunityStatus; error: string | null }) {
+  if (status === "unconfigured") {
+    return (
+      <div className="border-y border-rule py-6 text-sm text-ink-2">
+        当前环境未配置 Supabase 客户端变量，社区实测数据将在配置完成后自动加载。
+      </div>
+    );
   }
-  const rateDiff = (b.passRate ?? -1) - (a.passRate ?? -1);
-  if (Math.abs(rateDiff) > 1e-9) return rateDiff;
-  return (b.speed ?? -1) - (a.speed ?? -1);
+  if (status === "error") {
+    return <div className="border border-red bg-red-tint p-4 text-sm text-red">{error}</div>;
+  }
+  return (
+    <div className="border-y border-rule py-6 font-mono text-xs text-ink-3">正在加载社区实测数据...</div>
+  );
 }
 
 export function BenchmarksView({
   officialBenchmarks = [],
   artifactMeta = {},
 }: BenchmarksViewProps) {
-  const configured = isSupabaseBrowserConfigured();
-  const [loading, setLoading] = useState(configured);
-  const [refreshedCatalog, setRefreshedCatalog] = useState<OfficialCatalogData | null>(null);
-  const [aggregates, setAggregates] = useState<PublicCommunityAggregate[]>([]);
-  const [submissions, setSubmissions] = useState<PublicBenchmarkSubmission[]>([]);
-  const [query, setQuery] = useState("");
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
-  const [platformFilter, setPlatformFilter] = useState<PlatformFilter>("all");
-  const [reasoningFilter, setReasoningFilter] = useState<ReasoningFilter>("all");
-  const [hardwareFilter, setHardwareFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<SortKey>("pass_rate");
-  const [error, setError] = useState<string | null>(null);
+  const { official, artifactMeta: meta, community, status, error } = useBenchmarkData(
+    officialBenchmarks,
+    artifactMeta,
+  );
+  const { state, update, handleQueryString } = useBenchmarkUrlState();
+  const query = useDeferredValue(state.query);
 
-  const activeOfficialBenchmarks = refreshedCatalog?.benchmarks ?? officialBenchmarks;
-  const activeArtifactMeta = refreshedCatalog?.artifactMeta ?? artifactMeta;
+  const hw = useMemo(
+    () => buildHardwareIndex(official, community.submissions, community.aggregates),
+    [official, community],
+  );
 
-  useEffect(() => {
-    let active = true;
-    void fetchOfficialCatalogBrowser().then((fresh) => {
-      if (!active || !fresh) return;
-      setRefreshedCatalog(fresh);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const rows = useMemo(
+    () => ({
+      official: official.map((row) => officialToRow(row, hw)),
+      aggregates: community.aggregates.map((row) => aggregateToRow(row, meta[row.artifact_id], hw)),
+      submissions: community.submissions.map((row) => submissionToRow(row, meta[row.artifact_id], hw)),
+    }),
+    [official, community, meta, hw],
+  );
 
-  useEffect(() => {
-    if (!configured) {
-      return;
-    }
-    let active = true;
-    void fetchPublicBenchmarks()
-      .then((res) => {
-        if (!active) return;
-        setAggregates(res.aggregates);
-        setSubmissions(res.submissions);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : "加载社区实测数据失败");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [configured]);
+  const options = useMemo(
+    () => hardwareOptions([...rows.official, ...rows.submissions], hw, rows.aggregates),
+    [rows, hw],
+  );
 
-  const mergedArtifactMeta = useMemo(() => {
-    const map: Record<string, CatalogArtifactMeta> = { ...activeArtifactMeta };
-    for (const row of activeOfficialBenchmarks) {
-      if (row.artifact_id && !map[row.artifact_id]) {
-        map[row.artifact_id] = {
-          title: row.model_title || row.artifact_id,
-          quantization: row.quantization || "",
-          model_publisher: row.model_publisher || "",
-          artifact_publisher: row.artifact_publisher || "",
-          sources: row.sources ?? [],
-        };
-      }
-    }
-    return map;
-  }, [activeArtifactMeta, activeOfficialBenchmarks]);
-
-  const artifactTitleMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const [id, info] of Object.entries(mergedArtifactMeta)) {
-      if (info.title) map.set(id, info.title);
-    }
-    return map;
-  }, [mergedArtifactMeta]);
-
-  const { hardwareOptions, canonicalHardwareKey, hardwareLabelByClass } = useMemo(() => {
-    const aliasToCanonical = new Map<string, string>();
-    const byKey = new Map<string, string>();
-    const labelByClass: Record<string, string> = {};
-    for (const row of activeOfficialBenchmarks) {
-      if (row.hardware_label) {
-        const key = normalizeHardwareKey(row.hardware_label);
-        byKey.set(key, row.hardware_label);
-        if (!labelByClass[key]) labelByClass[key] = row.hardware_label;
-      }
-    }
-    for (const row of submissions) {
-      const labelKey = row.hardware_label ? normalizeHardwareKey(row.hardware_label) : "";
-      const canonical = labelKey || normalizeHardwareKey(row.hardware_class);
-      if (row.hardware_class && row.hardware_label && !labelByClass[row.hardware_class]) {
-        labelByClass[row.hardware_class] = row.hardware_label;
-      }
-      if (row.hardware_class && canonical) {
-        aliasToCanonical.set(row.hardware_class, canonical);
-        aliasToCanonical.set(normalizeHardwareKey(row.hardware_class), canonical);
-      }
-      if (canonical && !byKey.has(canonical)) {
-        byKey.set(canonical, row.hardware_label || row.hardware_class);
-      }
-    }
-    const resolveKey = (raw: string): string =>
-      aliasToCanonical.get(raw) ??
-      aliasToCanonical.get(normalizeHardwareKey(raw)) ??
-      normalizeHardwareKey(raw);
-    for (const row of aggregates) {
-      if (row.hardware_class) {
-        const canonical = resolveKey(row.hardware_class);
-        if (!byKey.has(canonical)) {
-          byKey.set(canonical, row.hardware_class);
-        }
-        if (!labelByClass[row.hardware_class] && byKey.has(canonical)) {
-          labelByClass[row.hardware_class] = byKey.get(canonical)!;
-        }
-      }
-    }
-    const options = Array.from(byKey.entries())
-      .map(([key, label]) => ({ key, label }))
-      .sort((a, b) => a.label.localeCompare(b.label));
+  const { hardware, platform, reasoning, sort: sortKey, dir } = state;
+  const filtered = useMemo(() => {
+    const filters = { query, hardware, platform, reasoning };
+    const sort = { key: sortKey, dir };
     return {
-      hardwareOptions: options,
-      canonicalHardwareKey: resolveKey,
-      hardwareLabelByClass: labelByClass,
+      official: sortRows(filterRows(rows.official, filters), sort),
+      aggregates: sortRows(filterRows(rows.aggregates, filters), sort),
+      submissions: sortRows(filterRows(rows.submissions, filters), sort),
     };
-  }, [activeOfficialBenchmarks, submissions, aggregates]);
+  }, [rows, query, hardware, platform, reasoning, sortKey, dir]);
 
-  const filteredOfficial = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const matched = activeOfficialBenchmarks.filter((row) => {
-      if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
-      if (platformFilter !== "all" && !hasModelPlatform(row.sources, platformFilter)) return false;
-      if (hardwareFilter !== "all" && canonicalHardwareKey(row.hardware_label) !== hardwareFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        matchesArtifactSearch(q, row.artifact_id, {
-          title: row.model_title,
-          quantization: row.quantization,
-          model_publisher: row.model_publisher,
-          artifact_publisher: row.artifact_publisher,
-          sources: row.sources,
-        }) ||
-        row.hardware_label.toLowerCase().includes(q) ||
-        row.engine.toLowerCase().includes(q) ||
-        row.backend.toLowerCase().includes(q) ||
-        row.suite.toLowerCase().includes(q)
-      );
-    });
-    return [...matched].sort((a, b) =>
-      compareBySortKey(
-        sortBy,
-        { passRate: a.pass_rate, speed: a.speed_tps, date: a.measured_at },
-        { passRate: b.pass_rate, speed: b.speed_tps, date: b.measured_at },
-      ),
+  const groups: Record<BenchmarkTab, BenchmarkGroup[]> = useMemo(
+    () => ({
+      official: groupByArtifact(filtered.official),
+      aggregates: groupByArtifact(filtered.aggregates),
+      submissions: toSingletonGroups(filtered.submissions),
+    }),
+    [filtered],
+  );
+
+  const summary = useMemo(
+    () => summarize(filtered.official, filtered.submissions),
+    [filtered],
+  );
+
+  const communityReady = status === "ready";
+  const communityCount = (count: number) =>
+    communityReady ? count : status === "loading" ? null : 0;
+  const tabs: BenchmarkTabItem[] = [
+    { id: "official", label: TAB_META.official.tab, count: filtered.official.length },
+    { id: "aggregates", label: TAB_META.aggregates.tab, count: communityCount(filtered.aggregates.length) },
+    { id: "submissions", label: TAB_META.submissions.tab, count: communityCount(filtered.submissions.length) },
+  ];
+
+  const onSort = (key: SortKey) =>
+    update(
+      key === state.sort
+        ? { dir: state.dir === "desc" ? "asc" : "desc" }
+        : { sort: key, dir: "desc" },
     );
-  }, [
-    activeOfficialBenchmarks,
-    canonicalHardwareKey,
-    query,
-    platformFilter,
-    reasoningFilter,
-    hardwareFilter,
-    sortBy,
-  ]);
 
-  const filteredAggs = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const matched = aggregates.filter((row) => {
-      const meta = mergedArtifactMeta[row.artifact_id];
-      if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
-      if (platformFilter !== "all" && !hasModelPlatform(meta?.sources, platformFilter)) return false;
-      if (hardwareFilter !== "all" && canonicalHardwareKey(row.hardware_class) !== hardwareFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        matchesArtifactSearch(q, row.artifact_id, meta) ||
-        row.hardware_class.toLowerCase().includes(q) ||
-        row.engine.toLowerCase().includes(q) ||
-        row.backend.toLowerCase().includes(q) ||
-        row.suite.toLowerCase().includes(q)
-      );
+  const hasFilters = hasActiveFilters(state);
+  const resetFilters = () =>
+    update({
+      query: DEFAULT_VIEW_STATE.query,
+      hardware: DEFAULT_VIEW_STATE.hardware,
+      platform: DEFAULT_VIEW_STATE.platform,
+      reasoning: DEFAULT_VIEW_STATE.reasoning,
     });
-    return [...matched].sort((a, b) =>
-      compareBySortKey(
-        sortBy,
-        { passRate: a.median_pass_rate, speed: a.median_tps, date: a.updated_at },
-        { passRate: b.median_pass_rate, speed: b.median_tps, date: b.updated_at },
-      ),
-    );
-  }, [
-    aggregates,
-    mergedArtifactMeta,
-    canonicalHardwareKey,
-    query,
-    platformFilter,
-    reasoningFilter,
-    hardwareFilter,
-    sortBy,
-  ]);
 
-  const filteredSubs = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const matched = submissions.filter((row) => {
-      const meta = mergedArtifactMeta[row.artifact_id];
-      if (reasoningFilter !== "all" && row.reasoning_mode !== reasoningFilter) return false;
-      if (platformFilter !== "all" && !hasModelPlatform(meta?.sources, platformFilter)) return false;
-      if (
-        hardwareFilter !== "all" &&
-        canonicalHardwareKey(row.hardware_label || row.hardware_class) !== hardwareFilter
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        matchesArtifactSearch(q, row.artifact_id, meta) ||
-        row.hardware_label.toLowerCase().includes(q) ||
-        row.engine.toLowerCase().includes(q) ||
-        row.backend.toLowerCase().includes(q) ||
-        (row.submitter_login ?? "").toLowerCase().includes(q)
-      );
-    });
-    return [...matched].sort((a, b) =>
-      compareBySortKey(
-        sortBy,
-        { passRate: a.pass_rate, speed: a.speed_tps, date: a.verified_at || a.created_at },
-        { passRate: b.pass_rate, speed: b.speed_tps, date: b.verified_at || b.created_at },
-      ),
-    );
-  }, [
-    submissions,
-    mergedArtifactMeta,
-    canonicalHardwareKey,
-    query,
-    platformFilter,
-    reasoningFilter,
-    hardwareFilter,
-    sortBy,
-  ]);
+  const tab = state.tab;
+  const showRank = tab !== "submissions" && hardware !== "all";
+  const isCommunityTab = tab !== "official";
+  const loadedTotal = tab === "aggregates" ? community.aggregateTotal : community.submissionTotal;
+  const loadedCount = tab === "aggregates" ? community.aggregates.length : community.submissions.length;
 
-  const showOfficial = sourceFilter === "all" || sourceFilter === "official";
-  const showCommunity = sourceFilter === "all" || sourceFilter === "community";
+  const noteParts = [`${filtered[tab].length} ${TAB_META[tab].rowUnit}`];
+  if (tab !== "submissions") noteParts.push(`${groups[tab].length} ${TAB_META[tab].unit}`);
+  if (tab !== "submissions" && !showRank) noteParts.push("跨硬件不排名，选择硬件后显示名次");
+  if (tab === "official") noteParts.push("同步自 R2 官方目录");
 
-  const summary = useMemo(() => {
-    const models = new Set<string>();
-    const visibleHw = new Set<string>();
-    let bestPass: { rate: number; label: string } | null = null;
-    let bestSpeed: { tps: number; label: string } | null = null;
-    const officialVisible = showOfficial ? filteredOfficial : [];
-    const communityVisible = showCommunity ? filteredSubs : [];
-
-    for (const row of officialVisible) {
-      const modelKey = row.model_title || row.artifact_id;
-      models.add(modelKey);
-      if (row.hardware_label) visibleHw.add(canonicalHardwareKey(row.hardware_label));
-      if (row.pass_rate !== null && (!bestPass || row.pass_rate > bestPass.rate)) {
-        bestPass = { rate: row.pass_rate, label: modelKey };
-      }
-      if (row.speed_tps !== null && (!bestSpeed || row.speed_tps > bestSpeed.tps)) {
-        bestSpeed = { tps: row.speed_tps, label: modelKey };
-      }
-    }
-    for (const row of communityVisible) {
-      const modelKey = artifactTitleMap.get(row.artifact_id) ?? row.artifact_id;
-      models.add(modelKey);
-      if (row.hardware_label || row.hardware_class) {
-        visibleHw.add(canonicalHardwareKey(row.hardware_label || row.hardware_class));
-      }
-      if (row.pass_rate !== null && (!bestPass || row.pass_rate > bestPass.rate)) {
-        bestPass = { rate: row.pass_rate, label: modelKey };
-      }
-      if (row.speed_tps !== null && (!bestSpeed || row.speed_tps > bestSpeed.tps)) {
-        bestSpeed = { tps: row.speed_tps, label: modelKey };
-      }
-    }
-    return {
-      officialCount: officialVisible.length,
-      communityCount: communityVisible.length,
-      totalRuns: officialVisible.length + communityVisible.length,
-      modelCount: models.size,
-      hardwareCount: visibleHw.size,
-      bestPass,
-      bestSpeed,
-    };
-  }, [
-    showOfficial,
-    showCommunity,
-    filteredOfficial,
-    filteredSubs,
-    artifactTitleMap,
-    canonicalHardwareKey,
-  ]);
-
-  const hasFilters =
-    query.trim() !== "" ||
-    sourceFilter !== "all" ||
-    platformFilter !== "all" ||
-    reasoningFilter !== "all" ||
-    hardwareFilter !== "all";
+  const tableKey = [tab, query, hardware, platform, reasoning, sortKey, dir].join("|");
 
   return (
-    <div className="space-y-10">
-      <BenchmarksToolbar
-        summary={summary}
-        query={query}
-        onQueryChange={setQuery}
-        hardwareOptions={hardwareOptions}
-        hardwareFilter={hardwareFilter}
-        onHardwareFilterChange={setHardwareFilter}
-        sourceFilter={sourceFilter}
-        onSourceFilterChange={setSourceFilter}
-        platformFilter={platformFilter}
-        onPlatformFilterChange={setPlatformFilter}
-        reasoningFilter={reasoningFilter}
-        onReasoningFilterChange={setReasoningFilter}
-        sortBy={sortBy}
-        onSortByChange={setSortBy}
-        hasFilters={hasFilters}
-        onResetFilters={() => {
-          setQuery("");
-          setSourceFilter("all");
-          setPlatformFilter("all");
-          setReasoningFilter("all");
-          setHardwareFilter("all");
-        }}
-      />
+    <div className="space-y-6">
+      <SearchParamsSync onChange={handleQueryString} />
+      <BenchmarksSummaryBar summary={summary} />
 
-      {showOfficial && <OfficialBenchmarksTable rows={filteredOfficial} />}
+      <div className="z-20 bg-paper md:sticky md:top-[72px]">
+        <BenchmarksToolbar
+          state={state}
+          onChange={update}
+          onSort={onSort}
+          hardwareOptions={options}
+          hasFilters={hasFilters}
+          onResetFilters={resetFilters}
+        />
+        <div className="mt-4">
+          <BenchmarksTabs items={tabs} active={tab} onChange={(next) => update({ tab: next })} />
+        </div>
+      </div>
 
-      {showCommunity && (
-        <>
-          {!configured ? (
-            <div className="border-y border-rule py-6 text-sm text-ink-2">
-              当前环境未配置 Supabase 客户端变量，社区实测数据将在配置完成后自动加载。
-            </div>
-          ) : error ? (
-            <div className="border border-red bg-red-tint p-4 text-sm text-red">{error}</div>
-          ) : loading ? (
-            <div className="border-y border-rule py-6 font-mono text-xs text-ink-3">
-              正在加载社区实测数据...
-            </div>
-          ) : (
-            <>
-              <CommunityAggregatesTable
-                rows={filteredAggs}
-                artifactMeta={mergedArtifactMeta}
-                hardwareLabels={hardwareLabelByClass}
+      <section
+        id={benchmarkPanelId(tab)}
+        role="tabpanel"
+        aria-labelledby={benchmarkTabId(tab)}
+      >
+        <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+          <h2 className="text-[22px] font-normal leading-[28px] tracking-[-0.02em] text-ink">
+            {TAB_META[tab].title}
+          </h2>
+          <span className="font-mono text-xs tracking-[0.08em] text-ink-3">{noteParts.join(" · ")}</span>
+        </div>
+
+        {isCommunityTab && !communityReady ? (
+          <CommunityNotice status={status} error={error} />
+        ) : (
+          <>
+            {isCommunityTab && loadedTotal > loadedCount && (
+              <p className="mb-3 border-l-2 border-amber pl-3 text-xs text-ink-2">
+                社区记录共 {loadedTotal} 条，本页已加载最近的 {loadedCount} 条，筛选与统计仅基于已加载部分。
+              </p>
+            )}
+            {groups[tab].length === 0 ? (
+              <div className="border-y border-rule py-8 text-sm text-ink-2">
+                {EMPTY_TEXT[tab]}
+                {hasFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="ml-2 cursor-pointer text-seal underline-offset-4 hover:underline"
+                  >
+                    清除全部条件
+                  </button>
+                )}
+              </div>
+            ) : (
+              <BenchmarkTable
+                key={tableKey}
+                kind={tab}
+                groups={groups[tab]}
+                showRank={showRank}
+                sort={{ key: sortKey, dir }}
+                onSort={onSort}
+                unit={TAB_META[tab].unit}
               />
-              <CommunitySubmissionsTable rows={filteredSubs} artifactMeta={mergedArtifactMeta} />
-            </>
-          )}
-        </>
-      )}
+            )}
+          </>
+        )}
+      </section>
     </div>
   );
 }
