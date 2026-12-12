@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState, type PointerEvent } from "react";
+import { useEffect, useState, type CSSProperties, type PointerEvent } from "react";
 
 import {
   createInitialFilterMap,
@@ -26,7 +26,6 @@ export interface HardwareEffectPlateProps {
   initialSettings?: PartialFilterSettings;
   lightSettings?: PartialFilterSettings;
   darkSettings?: PartialFilterSettings;
-  phaseOffset?: number;
 }
 
 function buildFilterMap(
@@ -60,7 +59,6 @@ export function HardwareEffectPlate({
   initialSettings,
   lightSettings,
   darkSettings,
-  phaseOffset = 0,
 }: HardwareEffectPlateProps) {
   const [isDark, setIsDark] = useState(false);
   const [userEdited, setUserEdited] = useState(false);
@@ -117,6 +115,7 @@ export function HardwareEffectPlate({
     <div className="v-hw-media">
       <figure
         className="v-hw-figure"
+        style={{ "--hw-mask": `url("${src}")` } as CSSProperties}
         onPointerEnter={(event) => updateInspection(event, true)}
         onPointerMove={(event) => updateInspection(event, true)}
         onPointerLeave={(event) => updateInspection(event, false)}
@@ -125,7 +124,7 @@ export function HardwareEffectPlate({
         <EffectLayer
           settings={settings}
           objectPosition={objectPosition}
-          phaseOffset={phaseOffset}
+          animate={false}
           className="v-hw-effect"
           overlay={
             settings.filter === "dither" ? (
@@ -138,7 +137,6 @@ export function HardwareEffectPlate({
                   aria-hidden="true"
                   className="v-hw-img v-hw-foreground v-hw-foreground--dither"
                   style={{ objectPosition }}
-                  sizes="(max-width: 60rem) 100vw, 50vw"
                   loading={eager ? "eager" : "lazy"}
                   unoptimized
                 />
@@ -150,7 +148,6 @@ export function HardwareEffectPlate({
                   aria-hidden="true"
                   className="v-hw-img v-hw-foreground v-hw-inspect"
                   style={{ objectPosition }}
-                  sizes="(max-width: 60rem) 100vw, 50vw"
                   loading={eager ? "eager" : "lazy"}
                   unoptimized
                 />
@@ -165,7 +162,6 @@ export function HardwareEffectPlate({
             alt={alt}
             className="v-hw-img"
             style={{ objectPosition }}
-            sizes="(max-width: 60rem) 100vw, 50vw"
             loading={eager ? "eager" : "lazy"}
             unoptimized
           />

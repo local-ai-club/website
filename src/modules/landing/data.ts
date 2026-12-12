@@ -8,22 +8,22 @@ export const LANDING_ENTRIES: readonly LandingEntry[] = [
   {
     href: "/directory",
     title: "工具目录",
-    detail: "按分类、平台、算力门槛筛选本地 AI 工具，每条都标注核实日期。",
+    detail: "按平台与算力筛选本地 AI 工具",
   },
   {
     href: "/benchmarks",
     title: "实测榜单",
-    detail: "本地大模型在真实硬件上的推理速度与题集通过率。",
+    detail: "对比推理速度和题集通过率",
   },
   {
     href: "/topics",
     title: "技术方案",
-    detail: "推理方案、量化格式、硬件选型与本地知识库的路线取舍。",
+    detail: "从模型量化到本地知识库搭建",
   },
   {
     href: "/feed",
     title: "最新动态",
-    detail: "本地 AI 领域的版本发布、博客文章、论文与讨论。",
+    detail: "追踪版本发布、论文与社区讨论",
   },
 ] as const;
 
@@ -52,19 +52,19 @@ export interface MemoryPrinciple {
 
 export const MEMORY_PRINCIPLES: readonly MemoryPrinciple[] = [
   {
-    title: "内存容量决定能不能装下",
+    title: "容量能装下模型吗？",
     detail:
-      "模型权重、KV Cache 上下文与运行时开销需要放进同一池显存或统一内存；溢出到系统内存后，每个 token 都要跨总线搬运。",
+      "先算模型权重，再给上下文缓存和推理引擎留出空间。上下文越长，缓存通常越大。",
   },
   {
-    title: "内存带宽决定生成速度",
+    title: "带宽会限制速度吗？",
     detail:
-      "逐个生成 token 阶段受内存带宽限制：每输出一个词，引擎都要把整份权重完整读一遍，带宽越高、量化体积越小，吐字越快。",
+      "单路生成时，引擎需要反复读取权重。带宽不足时，选用更小的量化版本往往能提高生成速度。",
   },
   {
-    title: "软件后端决定硬件能不能用满",
+    title: "引擎支持这块硬件吗？",
     detail:
-      "同一份 GGUF 可跨平台运行，但实际性能取决于引擎是否支持对应的底层后端（CUDA、Metal / MLX、ROCm、Vulkan）。",
+      "同一份 GGUF 可以跨平台使用。先确认推理引擎支持设备对应的 Metal、CUDA、ROCm 或 Vulkan 后端。",
   },
 ] as const;
 
@@ -74,8 +74,8 @@ export const HARDWARE_SPECIMENS: readonly HardwareSpecimen[] = [
     name: "统一内存桌面主机",
     architecture: "共享内存池",
     summary:
-      "CPU 与 GPU 直接访问同一块统一内存，省去内存与显存之间的反复拷贝。估算能跑多大的模型时，需要扣除系统占用并留意 GPU 可分配上限。",
-    bottleneck: "容量灵活，解码速度受统一内存总线带宽约束",
+      "CPU 和 GPU 共享内存，减少数据拷贝。适合在日常桌面环境中运行本地对话和编程助手。",
+    bottleneck: "需扣除系统占用，留意 GPU 可分配上限",
     backends: "Metal、MLX、GGUF",
     directoryHref: "/directory?platform=macos",
     directoryLabel: "看 macOS 可用工具",
@@ -88,10 +88,10 @@ export const HARDWARE_SPECIMENS: readonly HardwareSpecimen[] = [
   {
     id: "workstation",
     name: "桌面大内存工作站",
-    architecture: "大统一内存",
+    architecture: "大容量统一内存",
     summary:
-      "以紧凑桌面体积提供大容量统一内存池，可直接装下高参数量化权重与长上下文 KV Cache，并原生兼容完整的 Linux 容器与服务端推理生态。",
-    bottleneck: "大参数装得下，但吞吐受共享内存带宽上限约束",
+      "更大的统一内存可以容纳更大模型与更长上下文。适合在 Linux 上用容器部署推理服务。",
+    bottleneck: "吞吐量受共享内存带宽约束",
     backends: "CUDA、vLLM、SGLang、GGUF",
     directoryHref: "/directory?platform=linux",
     directoryLabel: "看 Linux 可用工具",
@@ -106,8 +106,8 @@ export const HARDWARE_SPECIMENS: readonly HardwareSpecimen[] = [
     name: "高带宽独立显卡",
     architecture: "独立显存",
     summary:
-      "独立高带宽显存让逐 token 解码、并发推理与多模态生成都具备最高单卡吞吐。选型优先级通常是先看显存容量，再看显存带宽，最后才是峰值算力。",
-    bottleneck: "单卡显存容量固定，超限时需降低量化精度或分层卸载",
+      "高带宽显存有利于快速读取权重。适合追求低延迟对话、并发推理或多模态生成的桌面环境。",
+    bottleneck: "显存不足时需更强的量化或分层卸载",
     backends: "CUDA、ROCm、Vulkan、GGUF",
     directoryHref: "/directory?hardware=gpu",
     directoryLabel: "看需要独立显卡的工具",

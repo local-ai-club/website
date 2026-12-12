@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { LandingEntries } from "@/components/landing/landing-entries";
 import { LandingHero } from "@/components/landing/landing-hero";
-import { HardwareFeatureStack } from "@/components/landing/landing-sections";
+import { HardwareComparison } from "@/components/landing/landing-sections";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { JsonLd } from "@/components/ui/json-ld";
@@ -54,7 +54,7 @@ export default function HomePage() {
       <main id="landing-main">
         <LandingHero />
         <LandingEntries />
-        <HardwareFeatureStack />
+        <HardwareComparison />
       </main>
 
       <SiteFooter />

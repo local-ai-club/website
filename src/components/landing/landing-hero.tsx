@@ -1,3 +1,4 @@
+import { ArrowRight, ChartNoAxesColumn } from "lucide-react";
 import Link from "next/link";
 
 import { VantageCloud } from "@/components/landing/vantage-cloud";
@@ -8,24 +9,22 @@ export function LandingHero() {
       <div className="v-container v-hero__grid">
         <div className="v-hero__copy">
           <h1 id="hero-title">
-            把 AI 跑在
+            把 <span>AI</span> 跑在
             <br />
             自己的设备上
           </h1>
-          <p className="v-lead v-hero__lead">
-            Local AI Club 是面向中文实践者的本地 AI 社区，共享开源工具目录、技术方案拆解与一线版本动态。
+          <p className="v-hero__lead">
+            探索本地 AI 工具，对比真实设备上的推理表现，找到适合你硬件的开源模型与部署方案。
           </p>
-
           <div className="v-hero__actions">
             <Link href="/directory" className="v-btn">
-              探索工具目录
+              探索工具目录 <ArrowRight aria-hidden />
             </Link>
-            <Link href="/feed" className="v-text-link">
-              浏览最新动态
+            <Link href="/benchmarks" className="v-btn v-btn--line">
+              <ChartNoAxesColumn aria-hidden /> 实测榜单
             </Link>
           </div>
         </div>
-
         <VantageCloud />
       </div>
     </section>
