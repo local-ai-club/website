@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { InlineConfirmButton } from "@/components/ui/inline-confirm-button";
 import { isSupabaseBrowserConfigured } from "@/lib/supabase-browser";
 import { checkAmIAdmin } from "@/modules/admin/client-api";
 import { formatLatency, formatResourceSummary } from "@/modules/community/metric-format";
 import {
+  deleteMyWithdrawnSubmission,
   ensureAndFetchMyProfile,
   fetchMySubmissions,
   getBrowserSession,
@@ -38,9 +40,11 @@ function formatRate(rate: number | null, passed: number | null, total: number | 
 function SubmissionCard({
   item,
   onUpdated,
+  onDeleted,
 }: {
   item: MyBenchmarkSubmission;
   onUpdated: (next: MyBenchmarkSubmission) => void;
+  onDeleted: () => void;
 }) {
   const [visibility, setVisibility] = useState<SubmissionVisibility>(item.visibility);
   const [note, setNote] = useState(item.note);
@@ -73,7 +77,7 @@ function SubmissionCard({
       await withdrawMySubmission(item.id);
       onUpdated({ ...item, status: "withdrawn" });
       setConfirmWithdraw(false);
-      setFeedback("已撤回并从公开榜单下线。");
+      setFeedback(item.status === "approved" ? "已撤回并从公开榜单下线。" : "已撤回。");
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "撤回失败");
     } finally {
@@ -150,7 +154,18 @@ function SubmissionCard({
         </p>
       )}
 
-      {item.status !== "withdrawn" && (
+      {item.status === "withdrawn" ? (
+        <div className="mt-4 w-fit">
+          <InlineConfirmButton
+            label="删除"
+            warning="删除后，这条提交和备注无法恢复。你可以重新上传同一份测评。"
+            onConfirm={async () => {
+              await deleteMyWithdrawnSubmission(item.id);
+              onDeleted();
+            }}
+          />
+        </div>
+      ) : (
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
           <label className="flex flex-col gap-1">
             <span className="font-mono text-xs text-ink-3">署名偏好</span>
@@ -325,7 +340,7 @@ export function MeWorkspace() {
         <p className="font-mono text-xs tracking-[0.08em] text-seal uppercase">GITHUB OAUTH</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">登录管理你的测评提交</h2>
         <p className="mt-2 max-w-xl text-sm text-ink-2">
-          使用与 InferYard Studio / CLI 相同的 GitHub 账号登录，即可查看审核状态、切换公开署名或匿名上榜、补充环境备注或撤回记录。
+          使用与 InferYard Studio / CLI 相同的 GitHub 账号登录，即可查看审核状态、调整署名、补充环境备注、撤回提交或删除已撤回的记录。
         </p>
         <button
           type="button"
@@ -444,7 +459,9 @@ export function MeWorkspace() {
 
       <section>
         <div className="flex items-baseline justify-between border-b border-rule-strong pb-3">
-          <h2 className="text-lg font-semibold text-ink">我的测评提交 ({submissions.length})</h2>
+          <h2 aria-live="polite" className="text-lg font-semibold text-ink">
+            我的测评提交 ({submissions.length})
+          </h2>
           <Link
             href="/benchmarks"
             className="font-mono text-xs text-seal no-underline hover:underline"
@@ -455,7 +472,7 @@ export function MeWorkspace() {
 
         {submissions.length === 0 ? (
           <div className="border-b border-rule py-10 text-sm text-ink-2">
-            还没有上传过测评记录。在 InferYard Studio 跑完测评后点击「分享到社区」，或通过 CLI 执行上传即可在此管理。
+            暂无测评记录。在 InferYard Studio 跑完测评后点击「分享到社区」，或通过 CLI 执行上传即可在此管理。
           </div>
         ) : (
           <div>
@@ -466,6 +483,7 @@ export function MeWorkspace() {
                 onUpdated={(next) =>
                   setSubmissions((prev) => prev.map((row) => (row.id === next.id ? next : row)))
                 }
+                onDeleted={() => setSubmissions((prev) => prev.filter((row) => row.id !== item.id))}
               />
             ))}
           </div>

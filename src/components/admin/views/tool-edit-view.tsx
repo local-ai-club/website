@@ -6,9 +6,9 @@ import { useEffect, useState } from "react";
 
 import { EditHeader, EditLayout } from "@/components/admin/form-layout";
 import { FormStatus, errorFor } from "@/components/admin/form-status";
-import { InlineConfirmButton } from "@/components/admin/inline-confirm-button";
 import { Button } from "@/components/ui/button";
 import { CheckboxField, Field, Input, Select, Textarea } from "@/components/ui/forms";
+import { InlineConfirmButton } from "@/components/ui/inline-confirm-button";
 import { asRoute } from "@/lib/routes";
 import {
   createToolApi,
