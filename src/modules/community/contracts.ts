@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+import { SUPPORTED_SUITE_MAJORS, SVG_SUITE } from "@/modules/community/suites";
+
+export { SUPPORTED_SUITE_MAJORS, SVG_SUITE };
+
 export const COMMUNITY_SUBMISSION_SCHEMA_VERSION = "community-submission.v1" as const;
 
 export const USER_TRUST_LEVELS = ["standard", "trusted", "blocked"] as const;
@@ -20,16 +24,8 @@ export type ReasoningMode = (typeof REASONING_MODES)[number];
 export const SPEED_METRICS = ["decode_tps", "output_tps"] as const;
 export type SpeedMetric = (typeof SPEED_METRICS)[number];
 
-export const SUPPORTED_SUITE_MAJORS: Record<string, string> = {
-  "zh-core": "3",
-  "zh-svg-pelican": "1",
-  "zh-context-speed": "2026",
-  "zh-smoke": "3",
-};
-
 export const SUPPORTED_SCORER_VERSIONS = ["phase2.v3", "phase2.v2", "phase2.v1"] as const;
 
-export const SVG_SUITE = "zh-svg-pelican";
 export const MAX_SVG_OUTPUTS = 4;
 export const MAX_SVG_BYTES = 64 * 1024;
 

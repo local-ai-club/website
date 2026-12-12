@@ -384,6 +384,7 @@ describe("official catalog meta sha256 & browser live refresh", () => {
       },
       evidence: {
         "model-qwen4-test": [
+          { suite: "zh-svg-pelican", speed_tps: 30 },
           {
             engine: "llama-cpp",
             backends: ["metal"],

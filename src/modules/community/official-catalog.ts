@@ -2,6 +2,7 @@ import {
   extractModelSources,
   type ModelHostLink,
 } from "@/modules/community/catalog-sources";
+import { SVG_SUITE } from "@/modules/community/suites";
 
 export {
   buildModelHomepageUrl,
@@ -279,6 +280,13 @@ export async function fetchOfficialCatalogSha256(options?: {
   }
 }
 
+function parseOfficialCatalogData(data: unknown): OfficialCatalogData {
+  return {
+    benchmarks: parseOfficialCatalogBundle(data).filter((row) => row.suite !== SVG_SUITE),
+    artifactMeta: parseOfficialCatalogMeta(data),
+  };
+}
+
 export async function fetchOfficialCatalogData(): Promise<OfficialCatalogData> {
   const url = (process.env.INFERYARD_CATALOG_BUNDLE_URL ?? DEFAULT_CATALOG_BUNDLE_URL).trim();
   if (!url || url === "off" || url === "disabled") {
@@ -296,11 +304,7 @@ export async function fetchOfficialCatalogData(): Promise<OfficialCatalogData> {
       next: { revalidate: 300 },
     });
     if (!res.ok) return { benchmarks: [], artifactMeta: {} };
-    const data: unknown = await res.json();
-    return {
-      benchmarks: parseOfficialCatalogBundle(data),
-      artifactMeta: parseOfficialCatalogMeta(data),
-    };
+    return parseOfficialCatalogData(await res.json());
   } catch {
     return { benchmarks: [], artifactMeta: {} };
   } finally {
@@ -331,9 +335,7 @@ export async function fetchOfficialCatalogBrowser(options?: {
       signal: controller.signal,
     });
     if (!res.ok) return null;
-    const data: unknown = await res.json();
-    const benchmarks = parseOfficialCatalogBundle(data);
-    const artifactMeta = parseOfficialCatalogMeta(data);
+    const { benchmarks, artifactMeta } = parseOfficialCatalogData(await res.json());
     if (benchmarks.length === 0 && Object.keys(artifactMeta).length === 0) {
       return null;
     }
