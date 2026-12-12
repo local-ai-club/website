@@ -13,6 +13,7 @@ import type {
   UserProfileRecord,
 } from "@/modules/community/contracts";
 import { fetchAllPages } from "@/modules/community/paged-fetch";
+import { SVG_SUITE } from "@/modules/community/suites";
 
 function requireClient() {
   const client = getSupabaseBrowserClient();
@@ -187,6 +188,7 @@ export async function fetchPublicUserSubmissions(login: string): Promise<PublicB
     const { data, error } = await client
       .from("public_benchmark_submissions")
       .select(columns)
+      .neq("suite", SVG_SUITE)
       .eq("visibility", "public")
       .eq("submitter_login", login.trim())
       .order("created_at", { ascending: false })
@@ -212,6 +214,7 @@ export async function fetchPublicBenchmarks(): Promise<PublicBenchmarksResult> {
       const res = await client
         .from("public_community_aggregates")
         .select(columns, withCount ? { count: "exact" } : undefined)
+        .neq("suite", SVG_SUITE)
         .order("sample_count", { ascending: false })
         .order("artifact_id")
         .order("hardware_class")
@@ -230,6 +233,7 @@ export async function fetchPublicBenchmarks(): Promise<PublicBenchmarksResult> {
       const res = await client
         .from("public_benchmark_submissions")
         .select(columns, withCount ? { count: "exact" } : undefined)
+        .neq("suite", SVG_SUITE)
         .order("verified_at", { ascending: false })
         .order("id", { ascending: false })
         .range(from, to);
