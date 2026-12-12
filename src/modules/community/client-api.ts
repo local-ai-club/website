@@ -161,6 +161,13 @@ export async function withdrawMySubmission(id: number): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+export async function deleteMyWithdrawnSubmission(id: number): Promise<void> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("delete_withdrawn_submission", { p_id: id });
+  if (error) throw new Error("删除失败，请稍后重试。");
+  if (data !== true) throw new Error("记录不存在或尚未撤回，请刷新后重试。");
+}
+
 export async function fetchPublicUserProfile(login: string): Promise<PublicUserProfile | null> {
   const client = getSupabaseBrowserClient();
   if (!client || !login.trim()) return null;

@@ -5,6 +5,7 @@ import EmbeddedPostgres from "embedded-postgres";
 import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 
+import { runMigrations } from "@/db/migrate";
 import { communitySubmissionInputSchema } from "@/modules/community/contracts";
 import { parseCommunitySubmission } from "../supabase/functions/inferyard-submit/validate";
 
@@ -123,8 +124,8 @@ describe("community submission schema & edge validator parity", () => {
   });
 });
 
-describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS", () => {
-  it("passes full lifecycle including auth.identities, profile updates, delete/rejoin, atomic ingest, and RLS", async () => {
+describe("community benchmark migrations, auth lifecycle, RPCs & RLS", () => {
+  it("covers profile sync, ingest, withdrawal, owner-only deletion, and rejoining", async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "website-community-rls-"));
     const port = 54529;
     const pg = new EmbeddedPostgres({
@@ -137,7 +138,8 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
 
     await pg.initialise();
     await pg.start();
-    const admin = new Client({ connectionString: `postgres://postgres:postgres@127.0.0.1:${port}/postgres` });
+    const connectionString = `postgres://postgres:postgres@127.0.0.1:${port}/postgres`;
+    const admin = new Client({ connectionString });
     await admin.connect();
 
     try {
@@ -166,24 +168,7 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
         GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated;
       `);
 
-      const drizzleDir = path.resolve(process.cwd(), "drizzle");
-      for (const file of [
-        "0000_init.sql",
-        "0001_harden_rls_constraints_and_indexes.sql",
-        "0002_community_benchmarks.sql",
-        "0003_community_rls_and_rpcs.sql",
-        "0005_community_report_metrics.sql",
-        "0006_pelican_svg_gallery.sql",
-      ]) {
-        const sqlText = fs.readFileSync(path.join(drizzleDir, file), "utf8");
-        const statements = sqlText
-          .split("--> statement-breakpoint")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        for (const stmt of statements) {
-          await admin.query(stmt);
-        }
-      }
+      await runMigrations(connectionString, path.resolve("drizzle"));
 
       const runAs = async <T>(role: "anon" | "authenticated" | "service_role", uid: string | null, fn: (c: Client) => Promise<T>): Promise<T> => {
         await admin.query("BEGIN");
@@ -390,6 +375,37 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
       ]);
       expect(resurrect.rows[0].r.error).toBe("already_withdrawn");
       expect(resurrect.rows[0].r.http_status).toBe(409);
+
+      const deleteSubmission = (user: string | null, id: number) =>
+        runAs(user ? "authenticated" : "anon", user, async (c) => {
+          const result = await c.query("SELECT public.delete_withdrawn_submission($1) AS deleted", [id]);
+          return result.rows[0].deleted;
+        });
+
+      await expect(deleteSubmission(USER_B, id2)).resolves.toBe(false);
+      await expect(deleteSubmission(null, id2)).rejects.toThrow(/permission denied/);
+      await expect(
+        runAs("authenticated", USER_A, (c) => c.query("DELETE FROM public.benchmark_submissions WHERE id = $1", [id2])),
+      ).rejects.toThrow(/permission denied/);
+
+      const id3 = ing3.rows[0].r.submission_id;
+      await expect(deleteSubmission(USER_A, id1)).resolves.toBe(false);
+      await expect(deleteSubmission(USER_A, id3)).resolves.toBe(false);
+      await admin.query("UPDATE public.benchmark_submissions SET status = 'rejected' WHERE id = $1", [id3]);
+      await expect(deleteSubmission(USER_A, id3)).resolves.toBe(false);
+
+      await expect(deleteSubmission(USER_A, id2)).resolves.toBe(true);
+      const remaining = await runAs("authenticated", USER_A, (c) =>
+        c.query("SELECT id::int FROM public.benchmark_submissions ORDER BY id"),
+      );
+      expect(remaining.rows.map((row) => row.id)).toEqual([id1, id3]);
+
+      const resubmitted = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 20) AS r", [
+        USER_A,
+        makePayload("b".repeat(64)),
+      ]);
+      expect(resubmitted.rows[0].r).toMatchObject({ outcome: "created", status: "pending" });
+      expect(resubmitted.rows[0].r.submission_id).not.toBe(id2);
 
       // 5. Deleting auth.users cascades profile & allows same GitHub user to re-register with a new UUID
       await admin.query("DELETE FROM auth.users WHERE id = $1", [USER_A]);
