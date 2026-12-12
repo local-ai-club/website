@@ -31,6 +31,7 @@ interface SampleCacheEntry {
   palette: PaletteId;
   objectPosition: string;
   isDark: boolean;
+  backgroundColor: string;
   isLightBackdrop: boolean;
   data: Uint8ClampedArray;
   low: number;
@@ -78,6 +79,7 @@ function drawCoverFitted(
   dstW: number,
   dstH: number,
   objectPosition: string,
+  backgroundColor: string,
 ): boolean {
   if (source instanceof HTMLImageElement && !source.complete) return false;
   const srcW = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
@@ -101,7 +103,7 @@ function drawCoverFitted(
     sy = (srcH - sh) * posY;
   }
 
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = backgroundColor;
   ctx.fillRect(0, 0, dstW, dstH);
   ctx.drawImage(source, sx, sy, sw, sh, 0, 0, dstW, dstH);
   return true;
@@ -315,6 +317,7 @@ export function renderEffectToCanvas(
   isDark: boolean,
   objectPosition = "50% 50%",
   motion?: EffectMotionState,
+  backgroundColor = "#ffffff",
 ): boolean {
   if (boxW < 2 || boxH < 2) return false;
 
@@ -348,7 +351,8 @@ export function renderEffectToCanvas(
     c.sh === sh &&
     c.palette === settings.palette &&
     c.objectPosition === objectPosition &&
-    c.isDark === isDark;
+    c.isDark === isDark &&
+    c.backgroundColor === backgroundColor;
 
   let sampleData: Uint8ClampedArray;
   let low: number;
@@ -365,7 +369,7 @@ export function renderEffectToCanvas(
       scratch.sampleCanvas.width = sw;
       scratch.sampleCanvas.height = sh;
     }
-    if (!drawCoverFitted(scratch.sampleCtx, source, sw, sh, objectPosition)) {
+    if (!drawCoverFitted(scratch.sampleCtx, source, sw, sh, objectPosition, backgroundColor)) {
       return false;
     }
 
@@ -402,6 +406,7 @@ export function renderEffectToCanvas(
         palette: settings.palette,
         objectPosition,
         isDark,
+        backgroundColor,
         isLightBackdrop,
         data: sampleData,
         low,

@@ -1,106 +1,98 @@
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
 import {
   HardwareEffectPlate,
   type PartialFilterSettings,
 } from "@/components/landing/hardware-effect-plate";
-import { StackIndex, StickyPane } from "@/components/landing/landing-stack-pane";
 import { asRoute } from "@/lib/routes";
-import {
-  HARDWARE_SPECIMENS,
-  MEMORY_PRINCIPLES,
-  type HardwareSpecimenId,
-} from "@/modules/landing/data";
+import { HARDWARE_SPECIMENS, MEMORY_PRINCIPLES } from "@/modules/landing/data";
 
-const PLATE_PRESETS: Record<
-  HardwareSpecimenId,
-  { light: PartialFilterSettings; dark: PartialFilterSettings }
-> = {
-  "unified-desktop": {
-    light: { mask: 26, strength: 60, size: 13, spacing: 0, inkTone: "shadows" },
-    dark: { mask: 34, strength: 62, size: 13, spacing: 0, inkTone: "shadows" },
+const PLATE_SETTINGS: {
+  light: PartialFilterSettings;
+  dark: PartialFilterSettings;
+} = {
+  light: {
+    mask: 22,
+    strength: 32,
+    size: 0,
+    spacing: 0,
+    palette: "original",
   },
-  workstation: {
-    light: { mask: 24, strength: 58, size: 13, spacing: 0, inkTone: "shadows" },
-    dark: { mask: 34, strength: 60, size: 13, spacing: 0, inkTone: "shadows" },
-  },
-  "discrete-gpu": {
-    light: { mask: 14, strength: 62, size: 13, spacing: 0, inkTone: "highlights" },
-    dark: { mask: 32, strength: 66, size: 13, spacing: 0, inkTone: "highlights" },
+  dark: {
+    mask: 30,
+    strength: 34,
+    size: 0,
+    spacing: 0,
+    palette: "original",
   },
 };
 
-export function HardwareFeatureStack() {
+export function HardwareComparison() {
   return (
-    <section className="v-section v-section--stack" aria-labelledby="stack-title">
-      <div className="v-container v-sticky-stack">
-        <StickyPane>
-          <h2 id="stack-title">先看内存，再看带宽</h2>
-          <p className="v-lead v-section__lead">
-            本地运行模型，最先卡住你的往往不是峰值算力，而是内存容量、内存带宽与软件后端。
-          </p>
+    <section className="v-hardware v-container" aria-labelledby="stack-title">
+      <div className="v-section-head">
+        <h2 id="stack-title">先看内存，再看带宽</h2>
+        <div className="v-section-actions">
+          <label className="v-original">
+            <input type="checkbox" />
+            显示原图
+          </label>
+          <Link href="/topics/hardware-guide" className="v-text-link">
+            硬件选型指南 <ArrowUpRight aria-hidden />
+          </Link>
+        </div>
+      </div>
 
-          <dl className="v-principles">
-            {MEMORY_PRINCIPLES.map((item) => (
-              <div key={item.title} className="v-principles__row">
-                <dt>{item.title}</dt>
-                <dd>{item.detail}</dd>
+      <div className="v-specimens">
+        {HARDWARE_SPECIMENS.map((item, index) => (
+          <article key={item.id} id={`hw-${item.id}`} className="v-hw-plate">
+            <div className="v-hw-caption">
+              <span aria-hidden>FIG. {String(index + 1).padStart(2, "0")}</span>
+              {item.architecture}
+            </div>
+            <HardwareEffectPlate
+              src={item.imageSrc}
+              width={item.imageWidth}
+              height={item.imageHeight}
+              alt={item.imageAlt}
+              objectPosition={item.imagePosition}
+              label={item.name}
+              lightSettings={PLATE_SETTINGS.light}
+              darkSettings={PLATE_SETTINGS.dark}
+            />
+            <h3>{item.name}</h3>
+            <p className="v-hw-summary">{item.summary}</p>
+            <dl className="v-hw-specs">
+              <div>
+                <dt>主要限制</dt>
+                <dd>{item.bottleneck}</dd>
               </div>
-            ))}
-          </dl>
-
-          <StackIndex
-            items={HARDWARE_SPECIMENS.map(({ id, name, architecture }) => ({ id, name, architecture }))}
-          />
-
-          <div className="v-stack-cta">
-            <Link href="/topics/hardware-guide" className="v-btn v-btn--line">
-              阅读完整硬件选型指南
-            </Link>
-            <Link href="/blog/local-ai-hardware-math" className="v-text-link">
-              原创博客：从 Hugging Face 算清显存与带宽
-            </Link>
-          </div>
-        </StickyPane>
-
-        <div className="v-pane-scroll">
-          {HARDWARE_SPECIMENS.map((item, index) => (
-            <article key={item.id} id={`hw-${item.id}`} className="v-hw-plate">
-              <HardwareEffectPlate
-                src={item.imageSrc}
-                width={item.imageWidth}
-                height={item.imageHeight}
-                alt={item.imageAlt}
-                objectPosition={item.imagePosition}
-                label={item.name}
-                eager={index === 0}
-                lightSettings={PLATE_PRESETS[item.id].light}
-                darkSettings={PLATE_PRESETS[item.id].dark}
-                phaseOffset={index * 2.15}
-              />
-
-              <div className="v-hw-body">
-                <div className="v-hw-caption">
-                  <h3>{item.name}</h3>
-                  <Link href={asRoute(item.directoryHref)} className="v-text-link">
-                    {item.directoryLabel} →
-                  </Link>
-                </div>
-
-                <p className="v-hw-summary">{item.summary}</p>
-
-                <dl className="v-hw-specs">
-                  <div className="v-hw-specs__row">
-                    <dt>核心边界</dt>
-                    <dd>{item.bottleneck}</dd>
-                  </div>
-                  <div className="v-hw-specs__row">
-                    <dt>常见后端</dt>
-                    <dd>{item.backends}</dd>
-                  </div>
-                </dl>
+              <div>
+                <dt>常用技术</dt>
+                <dd>{item.backends}</dd>
               </div>
-            </article>
+            </dl>
+            <Link href={asRoute(item.directoryHref)} className="v-text-link">
+              {item.directoryLabel} <ArrowRight aria-hidden />
+            </Link>
+          </article>
+        ))}
+      </div>
+
+      <div className="v-guide">
+        <div>
+          <h3>选型前的三个问题</h3>
+          <Link href="/blog/local-ai-hardware-math" className="v-text-link">
+            从 Hugging Face 算清显存与带宽 <ArrowUpRight aria-hidden />
+          </Link>
+        </div>
+        <div>
+          {MEMORY_PRINCIPLES.map(({ title, detail }) => (
+            <details key={title}>
+              <summary>{title}</summary>
+              <p>{detail}</p>
+            </details>
           ))}
         </div>
       </div>

@@ -1,31 +1,59 @@
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
-import { LANDING_ENTRIES } from "@/modules/landing/data";
+import { LANDING_ENTRIES, type LandingEntry } from "@/modules/landing/data";
+
+function EntryDiagram({ href }: Pick<LandingEntry, "href">) {
+  switch (href) {
+    case "/directory":
+      return [20, 12, 4].map((y) => (
+        <g key={y} transform={`translate(0 ${y})`}>
+          <path d="M6 13 32 0 58 13 32 26Z" fill="var(--paper)" />
+          <path d="M19 6.5 45 19.5M32 0v26M45 6.5 19 19.5" strokeDasharray="2 2" />
+        </g>
+      ));
+    case "/benchmarks":
+      return [11, 18, 27].map((height, index) => (
+        <g key={height} transform={`translate(${7 + index * 16} ${32 - index * 3})`}>
+          <path d={`M0 9l9 5 9 -5v-${height}l-9 -5 -9 5Z`} fill="var(--paper)" />
+          <path d={`M0 ${9 - height}l9 5 9 -5M9 14v-${height}`} />
+        </g>
+      ));
+    case "/topics":
+      return (
+        <>
+          <path d="M32 11v10L13 31M32 21l19 10M13 36l19 10 19-10" strokeDasharray="3 2" />
+          {[[32, 4], [13, 25], [51, 25]].map(([x, y]) => (
+            <path key={x} transform={`translate(${x} ${y})`}
+              d="M0 0 10 5v10L0 20l-10-5V5ZM-10 5 0 10l10-5M0 10v10" fill="var(--paper)" />
+          ))}
+        </>
+      );
+    case "/feed":
+      return Array.from({ length: 6 }, (_, i) => (
+        <path key={i} transform={`translate(0 ${i * 4})`}
+          d="M2 20C13 20 14 10 21 10s10 14 17 14S45 3 52 3s7 6 12 6" />
+      ));
+  }
+}
 
 export function LandingEntries() {
   return (
-    <section className="v-entries" aria-labelledby="entries-title">
-      <div className="v-container">
-        <h2 id="entries-title" className="v-entries__title">
-          从这里开始
-        </h2>
-        <ul className="v-entries__list">
-          {LANDING_ENTRIES.map((item, index) => (
-            <li key={item.href} className="v-entries__item">
-              <Link href={item.href} className="v-entries__link">
-                <span className="v-entries__index v-num">{String(index + 1).padStart(2, "0")}</span>
-                <span className="v-entries__name">
-                  {item.title}
-                  <span className="v-entries__arrow" aria-hidden="true">
-                    →
-                  </span>
-                </span>
-                <span className="v-entries__detail">{item.detail}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
+    <nav className="v-entries v-container" aria-label="从这里开始">
+      <ul className="v-entries__list">
+        {LANDING_ENTRIES.map((item) => (
+          <li key={item.href}>
+            <Link href={item.href} className="v-entries__link">
+              <svg className="v-diagram" viewBox="0 0 66 48" fill="none" stroke="currentColor" aria-hidden>
+                <EntryDiagram href={item.href} />
+              </svg>
+              <ArrowUpRight className="v-entries__arrow" aria-hidden />
+              <span className="v-entries__name">{item.title}</span>
+              <span className="v-entries__detail">{item.detail}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }

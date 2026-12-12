@@ -4,22 +4,11 @@
   --color-paper-3: color-mix(in oklab, var(--paper) 90%, var(--ink) 10%);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
-  --color-muted: var(--ink-2);
   --color-rule: var(--rule);
-  --color-rule-2: var(--rule-strong);
   --color-control-border: var(--ink-3);
   --color-accent: var(--seal);
   --color-accent-hi: color-mix(in oklab, var(--seal) 86%, var(--ink) 14%);
   --color-accent-ink: var(--paper);
-  --color-focus: var(--seal);
-  --color-slot: color-mix(in oklab, var(--paper) 91%, var(--ink) 9%);
-  --color-error: var(--red);
-  --color-success: var(--seal);
-
-  --point-lo: color-mix(in oklab, var(--ink) 32%, var(--paper) 68%);
-  --point-mid: color-mix(in oklab, var(--ink) 64%, var(--paper) 36%);
-  --point-hi: var(--ink);
-  --point-found: var(--seal);
 
   --font-display: var(--font-geologica), -apple-system, BlinkMacSystemFont, "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
@@ -27,93 +16,35 @@
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
 
   --text-xs: 0.8125rem;
-  --text-sm: 0.875rem;
-  --text-md: 1rem;
-  --text-lg: 1.25rem;
-  --text-xl: 1.5625rem;
-  --text-2xl: 1.953rem;
-  --text-3xl: 2.441rem;
-  --text-display-s: clamp(2.125rem, 3.4vw + 0.5rem, 3.5rem);
-  --text-display: clamp(2.5rem, 4vw + 0.75rem, 4.5rem);
-  --text-section: clamp(2rem, 2.5vw + 1rem, 3.25rem);
-  --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem);
-  --text-lead: clamp(1.0625rem, 0.35vw + 0.95rem, 1.25rem);
-
-  --tracking-display: -0.025em;
-  --display-weight: 400;
-  --body-weight: 300;
-
-  --radius-card: 0;
   --radius-pill: 0;
   --rule-hair: 1px;
-  --tick: 10px;
-  --shadow-card: none;
 
-  --space-3xs: 2px;
-  --space-2xs: 4px;
   --space-xs: 8px;
   --space-sm: 12px;
   --space-md: 16px;
-  --space-lg: 24px;
-  --space-xl: 40px;
-  --space-2xl: 64px;
-  --space-3xl: 96px;
-  --space-4xl: 144px;
 
   --dur-micro: 120ms;
-  --dur-short: 220ms;
-  --dur-long: 420ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
   --container: 1440px;
   --gutter: 64px;
-  --gap-columns: 32px;
-  --nav-height: 72px;
-  --banner-height: 72px;
-  --section-gap-s: 120px;
-  --section-gap: 144px;
-  --section-gap-l: 176px;
-
-  --z-base: 1;
-  --z-raised: 10;
-  --z-dropdown: 100;
-  --z-sticky: 200;
-  --z-sticky-nav: 300;
-  --z-modal: 400;
-  --z-toast: 500;
-  --z-tooltip: 600;
 }
 
 .dark .vantage-root {
   --color-paper-2: color-mix(in oklab, var(--paper) 94%, var(--ink) 6%);
   --color-paper-3: color-mix(in oklab, var(--paper) 88%, var(--ink) 12%);
-  --color-muted: var(--ink-3);
   --color-control-border: color-mix(in oklab, var(--ink-3) 76%, var(--paper) 24%);
   --color-accent-hi: color-mix(in oklab, var(--seal) 88%, var(--ink) 12%);
-  --color-slot: color-mix(in oklab, var(--paper) 90%, var(--ink) 10%);
-  --point-lo: color-mix(in oklab, var(--ink) 28%, var(--paper) 72%);
-  --point-mid: color-mix(in oklab, var(--ink) 66%, var(--paper) 34%);
-  --point-hi: var(--ink);
-  --body-weight: 300;
 }
 
 @media (max-width: 60rem) {
   .vantage-root {
     --gutter: 24px;
-    --section-gap-s: 80px;
-    --section-gap: 96px;
-    --section-gap-l: 120px;
   }
 }
 
 @media (max-width: 40rem) {
   .vantage-root {
     --gutter: 16px;
-    --section-gap-s: 56px;
-    --section-gap: 72px;
-    --section-gap-l: 96px;
-    --gap-columns: 16px;
   }
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import { useEffect, useState, type CSSProperties, type PointerEvent } from "react";
 
 import {
   createInitialFilterMap,
@@ -25,7 +26,6 @@ export interface HardwareEffectPlateProps {
   initialSettings?: PartialFilterSettings;
   lightSettings?: PartialFilterSettings;
   darkSettings?: PartialFilterSettings;
-  phaseOffset?: number;
 }
 
 function buildFilterMap(
@@ -39,6 +39,14 @@ function buildFilterMap(
   return base;
 }
 
+function updateInspection(event: PointerEvent<HTMLElement>, active: boolean) {
+  if (event.pointerType !== "mouse") return;
+  const rect = event.currentTarget.getBoundingClientRect();
+  event.currentTarget.style.setProperty("--inspect-x", `${event.clientX - rect.left}px`);
+  event.currentTarget.style.setProperty("--inspect-y", `${event.clientY - rect.top}px`);
+  event.currentTarget.style.setProperty("--inspect-opacity", active ? "1" : "0");
+}
+
 export function HardwareEffectPlate({
   src,
   width,
@@ -47,11 +55,10 @@ export function HardwareEffectPlate({
   objectPosition,
   label,
   eager = false,
-  defaultFilter = "ascii",
+  defaultFilter = "dither",
   initialSettings,
   lightSettings,
   darkSettings,
-  phaseOffset = 0,
 }: HardwareEffectPlateProps) {
   const [isDark, setIsDark] = useState(false);
   const [userEdited, setUserEdited] = useState(false);
@@ -106,15 +113,49 @@ export function HardwareEffectPlate({
 
   return (
     <div className="v-hw-media">
-      <figure className="v-hw-figure">
+      <figure
+        className="v-hw-figure"
+        style={{ "--hw-mask": `url("${src}")` } as CSSProperties}
+        onPointerEnter={(event) => updateInspection(event, true)}
+        onPointerMove={(event) => updateInspection(event, true)}
+        onPointerLeave={(event) => updateInspection(event, false)}
+      >
+        {/* Image layers need identical intrinsic pixels and preserved alpha for Canvas sampling. */}
         <EffectLayer
           settings={settings}
           objectPosition={objectPosition}
-          phaseOffset={phaseOffset}
+          animate={false}
           className="v-hw-effect"
+          overlay={
+            settings.filter === "dither" ? (
+              <>
+                <Image
+                  src={src}
+                  width={width}
+                  height={height}
+                  alt=""
+                  aria-hidden="true"
+                  className="v-hw-img v-hw-foreground v-hw-foreground--dither"
+                  style={{ objectPosition }}
+                  loading={eager ? "eager" : "lazy"}
+                  unoptimized
+                />
+                <Image
+                  src={src}
+                  width={width}
+                  height={height}
+                  alt=""
+                  aria-hidden="true"
+                  className="v-hw-img v-hw-foreground v-hw-inspect"
+                  style={{ objectPosition }}
+                  loading={eager ? "eager" : "lazy"}
+                  unoptimized
+                />
+              </>
+            ) : undefined
+          }
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <Image
             src={src}
             width={width}
             height={height}
@@ -122,6 +163,7 @@ export function HardwareEffectPlate({
             className="v-hw-img"
             style={{ objectPosition }}
             loading={eager ? "eager" : "lazy"}
+            unoptimized
           />
         </EffectLayer>
       </figure>

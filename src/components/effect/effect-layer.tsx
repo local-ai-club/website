@@ -173,6 +173,7 @@ export function EffectLayer({
         isDarkRef.current,
         objectPosRef.current,
         buildMotionState(),
+        getComputedStyle(wrap).backgroundColor,
       );
       if (!ok) return;
 
