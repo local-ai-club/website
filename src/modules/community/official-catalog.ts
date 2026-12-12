@@ -1,10 +1,36 @@
+import {
+  extractModelSources,
+  type ModelHostLink,
+} from "@/modules/community/catalog-sources";
+
+export {
+  buildModelHomepageUrl,
+  hasModelPlatform,
+  matchesArtifactSearch,
+  resolveArtifactAuthors,
+  type ArtifactAuthorDisplay,
+  type ModelHostLink,
+  type ModelHostPlatform,
+} from "@/modules/community/catalog-sources";
+
 export const DEFAULT_CATALOG_BUNDLE_URL =
   "https://updates.guoxudong.io/catalog/v1/catalog.bundle.json";
+export const DEFAULT_CATALOG_META_URL =
+  "https://updates.guoxudong.io/catalog/v1/catalog-meta.json";
 
-const EXCLUDED_LEADERBOARD_ARTIFACTS = new Set(["model-smollm2-135m"]);
+const SHA256_HEX = /^[0-9a-f]{64}$/i;
 
-export function isExcludedLeaderboardArtifact(artifactId: string): boolean {
-  return EXCLUDED_LEADERBOARD_ARTIFACTS.has(artifactId.trim().toLowerCase());
+export interface OfficialCatalogData {
+  benchmarks: OfficialBenchmarkEntry[];
+  artifactMeta: Record<string, CatalogArtifactMeta>;
+}
+
+export interface CatalogArtifactMeta {
+  title: string;
+  quantization: string;
+  model_publisher: string;
+  artifact_publisher: string;
+  sources: ModelHostLink[];
 }
 
 export interface OfficialBenchmarkEntry {
@@ -12,6 +38,9 @@ export interface OfficialBenchmarkEntry {
   artifact_id: string;
   model_title: string;
   quantization: string;
+  model_publisher: string;
+  artifact_publisher: string;
+  sources: ModelHostLink[];
   hardware_label: string;
   engine: string;
   backend: string;
@@ -25,16 +54,25 @@ export interface OfficialBenchmarkEntry {
   total: number | null;
   pass_rate: number | null;
   peak_mem_bytes: number | null;
+  peak_gpu_mem_bytes: number | null;
+  decode_tps: number | null;
+  output_tps: number | null;
+  latency_p50_ms: number | null;
+  latency_p95_ms: number | null;
+  context_size: number | null;
   measured_at: string;
 }
 
 interface RawArtifact {
   id?: unknown;
   quantization?: unknown;
+  publisher?: unknown;
+  sources?: unknown;
 }
 
 interface RawModel {
   title?: unknown;
+  publisher?: unknown;
   artifacts?: unknown;
 }
 
@@ -51,6 +89,12 @@ interface RawEvidenceEntry {
   total?: unknown;
   pass_rate?: unknown;
   peak_mem_bytes?: unknown;
+  peak_gpu_mem_bytes?: unknown;
+  decode_tps?: unknown;
+  output_tps?: unknown;
+  latency_p50_ms?: unknown;
+  latency_p95_ms?: unknown;
+  context_size?: unknown;
   hardware_label?: unknown;
   measured_at?: unknown;
 }
@@ -59,48 +103,74 @@ function asNumberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function asNonNegativeOrNull(value: unknown): number | null {
+  const num = asNumberOrNull(value);
+  return num !== null && num >= 0 ? num : null;
+}
+
 function asNonEmptyString(value: unknown, fallback = ""): string {
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
-function indexArtifacts(catalogObj: unknown): Map<string, { title: string; quantization: string }> {
-  const meta = new Map<string, { title: string; quantization: string }>();
-  if (!catalogObj || typeof catalogObj !== "object") return meta;
-  const models = (catalogObj as { models?: unknown }).models;
-  if (!Array.isArray(models)) return meta;
-  for (const rawModel of models) {
-    if (!rawModel || typeof rawModel !== "object") continue;
-    const model = rawModel as RawModel;
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function indexArtifacts(catalogObj: unknown): Map<string, CatalogArtifactMeta> {
+  const meta = new Map<string, CatalogArtifactMeta>();
+  const catalog = asRecord(catalogObj);
+  if (!catalog || !Array.isArray(catalog.models)) return meta;
+  for (const rawModel of catalog.models) {
+    const model = asRecord(rawModel) as RawModel | null;
+    if (!model) continue;
     const title = asNonEmptyString(model.title);
+    const modelPublisher = asNonEmptyString(model.publisher);
     if (!Array.isArray(model.artifacts)) continue;
     for (const rawArt of model.artifacts) {
-      if (!rawArt || typeof rawArt !== "object") continue;
-      const art = rawArt as RawArtifact;
+      const art = asRecord(rawArt) as RawArtifact | null;
+      if (!art) continue;
       const id = asNonEmptyString(art.id);
       if (!id) continue;
       meta.set(id, {
         title: title || id,
         quantization: asNonEmptyString(art.quantization),
+        model_publisher: modelPublisher,
+        artifact_publisher: asNonEmptyString(art.publisher),
+        sources: extractModelSources(art.sources),
       });
     }
   }
   return meta;
 }
 
+export function parseOfficialCatalogMeta(raw: unknown): Record<string, CatalogArtifactMeta> {
+  const doc = asRecord(raw);
+  if (!doc) return {};
+  return Object.fromEntries(indexArtifacts(doc.catalog));
+}
+
 export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry[] {
-  if (!raw || typeof raw !== "object") return [];
-  const doc = raw as { catalog?: unknown; evidence?: unknown };
+  const doc = asRecord(raw);
+  if (!doc) return [];
   const artifactMeta = indexArtifacts(doc.catalog);
-  const evidence = doc.evidence;
-  if (!evidence || typeof evidence !== "object") return [];
+  const evidence = asRecord(doc.evidence);
+  if (!evidence) return [];
 
   const rows: OfficialBenchmarkEntry[] = [];
-  for (const [artifactId, rawList] of Object.entries(evidence as Record<string, unknown>)) {
-    if (!Array.isArray(rawList) || isExcludedLeaderboardArtifact(artifactId)) continue;
-    const info = artifactMeta.get(artifactId) ?? { title: artifactId, quantization: "" };
+  for (const [artifactId, rawList] of Object.entries(evidence)) {
+    if (!Array.isArray(rawList)) continue;
+    const info = artifactMeta.get(artifactId) ?? {
+      title: artifactId,
+      quantization: "",
+      model_publisher: "",
+      artifact_publisher: "",
+      sources: [],
+    };
     rawList.forEach((rawItem, idx) => {
-      if (!rawItem || typeof rawItem !== "object") return;
-      const item = rawItem as RawEvidenceEntry;
+      const item = asRecord(rawItem) as RawEvidenceEntry | null;
+      if (!item) return;
       const backends = Array.isArray(item.backends)
         ? item.backends.filter((b): b is string => typeof b === "string" && b.trim().length > 0)
         : [];
@@ -111,6 +181,7 @@ export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry
       const scorerVersion = asNonEmptyString(item.scorer_version, "phase2.v3");
       const reasoningMode = item.reasoning_mode === "on" ? "on" : "off";
       const speedMetric = item.speed_metric === "output_tps" ? "output_tps" : "decode_tps";
+      const speedTps = asNumberOrNull(item.speed_tps);
       const passed = asNumberOrNull(item.passed);
       const total = asNumberOrNull(item.total);
       const passRate =
@@ -122,6 +193,9 @@ export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry
         artifact_id: artifactId,
         model_title: info.title,
         quantization: info.quantization,
+        model_publisher: info.model_publisher,
+        artifact_publisher: info.artifact_publisher,
+        sources: info.sources,
         hardware_label: asNonEmptyString(item.hardware_label, "Unknown Hardware"),
         engine,
         backend,
@@ -130,11 +204,19 @@ export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry
         scorer_version: scorerVersion,
         reasoning_mode: reasoningMode,
         speed_metric: speedMetric,
-        speed_tps: asNumberOrNull(item.speed_tps),
+        speed_tps: speedTps,
         passed,
         total,
         pass_rate: passRate,
-        peak_mem_bytes: asNumberOrNull(item.peak_mem_bytes),
+        peak_mem_bytes: asNonNegativeOrNull(item.peak_mem_bytes),
+        peak_gpu_mem_bytes: asNonNegativeOrNull(item.peak_gpu_mem_bytes),
+        decode_tps:
+          asNonNegativeOrNull(item.decode_tps) ?? (speedMetric === "decode_tps" ? speedTps : null),
+        output_tps:
+          asNonNegativeOrNull(item.output_tps) ?? (speedMetric === "output_tps" ? speedTps : null),
+        latency_p50_ms: asNonNegativeOrNull(item.latency_p50_ms),
+        latency_p95_ms: asNonNegativeOrNull(item.latency_p95_ms),
+        context_size: asNonNegativeOrNull(item.context_size),
         measured_at: asNonEmptyString(item.measured_at),
       });
     });
@@ -149,10 +231,58 @@ export function parseOfficialCatalogBundle(raw: unknown): OfficialBenchmarkEntry
   });
 }
 
-export async function fetchOfficialBenchmarks(): Promise<OfficialBenchmarkEntry[]> {
+export function resolveCatalogMetaUrl(
+  bundleUrl = process.env.INFERYARD_CATALOG_BUNDLE_URL ?? DEFAULT_CATALOG_BUNDLE_URL,
+  explicitMetaUrl = process.env.INFERYARD_CATALOG_META_URL,
+): string | null {
+  const explicit = explicitMetaUrl?.trim();
+  if (explicit) {
+    return explicit === "off" || explicit === "disabled" ? null : explicit;
+  }
+  const normalized = bundleUrl.trim();
+  if (!normalized || normalized === "off" || normalized === "disabled") {
+    return null;
+  }
+  if (normalized.endsWith("/catalog.bundle.json")) {
+    return `${normalized.slice(0, -"/catalog.bundle.json".length)}/catalog-meta.json`;
+  }
+  return DEFAULT_CATALOG_META_URL;
+}
+
+export async function fetchOfficialCatalogSha256(options?: {
+  metaUrl?: string | null;
+  fetchImpl?: typeof fetch;
+}): Promise<string | null> {
+  const url = options && "metaUrl" in options ? options.metaUrl : resolveCatalogMetaUrl();
+  if (!url) return null;
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetchFn(url, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "InferYard-Website/1",
+      },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { sha256?: unknown };
+    return typeof data.sha256 === "string" && SHA256_HEX.test(data.sha256)
+      ? data.sha256.toLowerCase()
+      : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchOfficialCatalogData(): Promise<OfficialCatalogData> {
   const url = (process.env.INFERYARD_CATALOG_BUNDLE_URL ?? DEFAULT_CATALOG_BUNDLE_URL).trim();
   if (!url || url === "off" || url === "disabled") {
-    return [];
+    return { benchmarks: [], artifactMeta: {} };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
@@ -165,12 +295,57 @@ export async function fetchOfficialBenchmarks(): Promise<OfficialBenchmarkEntry[
       signal: controller.signal,
       next: { revalidate: 300 },
     });
-    if (!res.ok) return [];
+    if (!res.ok) return { benchmarks: [], artifactMeta: {} };
     const data: unknown = await res.json();
-    return parseOfficialCatalogBundle(data);
+    return {
+      benchmarks: parseOfficialCatalogBundle(data),
+      artifactMeta: parseOfficialCatalogMeta(data),
+    };
   } catch {
-    return [];
+    return { benchmarks: [], artifactMeta: {} };
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function fetchOfficialCatalogBrowser(options?: {
+  bundleUrl?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<OfficialCatalogData | null> {
+  const url = (
+    options?.bundleUrl ??
+    process.env.NEXT_PUBLIC_INFERYARD_CATALOG_BUNDLE_URL ??
+    DEFAULT_CATALOG_BUNDLE_URL
+  ).trim();
+  if (!url || url === "off" || url === "disabled") {
+    return null;
+  }
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    // Keep as a CORS simple request (no custom headers) to avoid OPTIONS preflight against R2.
+    const res = await fetchFn(url, {
+      mode: "cors",
+      credentials: "omit",
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    const benchmarks = parseOfficialCatalogBundle(data);
+    const artifactMeta = parseOfficialCatalogMeta(data);
+    if (benchmarks.length === 0 && Object.keys(artifactMeta).length === 0) {
+      return null;
+    }
+    return { benchmarks, artifactMeta };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchOfficialBenchmarks(): Promise<OfficialBenchmarkEntry[]> {
+  const { benchmarks } = await fetchOfficialCatalogData();
+  return benchmarks;
 }

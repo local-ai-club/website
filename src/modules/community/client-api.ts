@@ -6,11 +6,13 @@ import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import type {
   MyBenchmarkSubmission,
   PublicBenchmarkSubmission,
+  PublicBenchmarkSvg,
   PublicCommunityAggregate,
   PublicUserProfile,
   SubmissionVisibility,
   UserProfileRecord,
 } from "@/modules/community/contracts";
+import { fetchAllPages } from "@/modules/community/paged-fetch";
 
 function requireClient() {
   const client = getSupabaseBrowserClient();
@@ -83,24 +85,62 @@ export async function updateMyProfile(input: { display_name: string; bio: string
   return data as UserProfileRecord;
 }
 
+const REPORT_METRIC_COLUMNS =
+  "peak_gpu_mem_bytes, decode_tps, output_tps, latency_p50_ms, latency_p95_ms, context_size";
+const LEGACY_AGGREGATE_COLUMNS =
+  "artifact_id, hardware_class, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, median_tps, p25_tps, p75_tps, median_pass_rate, sample_count, contributor_count, updated_at";
+const AGGREGATE_COLUMNS = `${LEGACY_AGGREGATE_COLUMNS}, median_peak_mem_bytes, median_peak_gpu_mem_bytes, median_latency_p50_ms`;
+const LEGACY_SUBMISSION_COLUMNS =
+  "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, verified_at, created_at";
+const SUBMISSION_COLUMNS = `${LEGACY_SUBMISSION_COLUMNS}, ${REPORT_METRIC_COLUMNS}`;
+const PUBLIC_SUBMISSION_PROJECTIONS = [
+  `${SUBMISSION_COLUMNS}, model_title, model_quantization, model_publisher`,
+  SUBMISSION_COLUMNS,
+  LEGACY_SUBMISSION_COLUMNS,
+] as const;
+
+const LEGACY_MY_SUBMISSION_COLUMNS =
+  "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, binding_confidence, visibility, note, note_updated_at, status, reject_reason, reviewed_at, created_at";
+const MY_SUBMISSION_COLUMNS = `${LEGACY_MY_SUBMISSION_COLUMNS}, ${REPORT_METRIC_COLUMNS}`;
+
+function isMissingColumnError(err: unknown): boolean {
+  return err instanceof Error && /column .* does not exist|42703/i.test(err.message);
+}
+
+// Newer columns ship in later migrations (0005 report metrics, 0007 model identity); static
+// deploys can land before they are applied, so fall back to older projections instead of
+// blanking community tabs.
+async function withColumnFallbacks<T>(
+  projections: readonly string[],
+  run: (columns: string) => Promise<T>,
+): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await run(projections[i]);
+    } catch (err) {
+      if (i >= projections.length - 1 || !isMissingColumnError(err)) throw err;
+    }
+  }
+}
+
 export async function fetchMySubmissions(): Promise<MyBenchmarkSubmission[]> {
   const client = requireClient();
-  const { data, error } = await client
-    .from("benchmark_submissions")
-    .select(
-      "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, binding_confidence, visibility, note, note_updated_at, status, reject_reason, reviewed_at, created_at",
-    )
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(200);
-  if (error) throw new Error(error.message);
-  return (data ?? []) as MyBenchmarkSubmission[];
+  return withColumnFallbacks([MY_SUBMISSION_COLUMNS, LEGACY_MY_SUBMISSION_COLUMNS], async (columns) => {
+    const { data, error } = await client
+      .from("benchmark_submissions")
+      .select(columns)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(200);
+    if (error) throw new Error(error.message);
+    return (data ?? []) as unknown as MyBenchmarkSubmission[];
+  });
 }
 
 export async function updateMySubmission(
   id: number,
   patch: { visibility: SubmissionVisibility; note: string },
-): Promise<MyBenchmarkSubmission> {
+): Promise<Partial<MyBenchmarkSubmission>> {
   const client = requireClient();
   const { data, error } = await client
     .from("benchmark_submissions")
@@ -109,12 +149,10 @@ export async function updateMySubmission(
       note: patch.note.trim().slice(0, 280),
     })
     .eq("id", id)
-    .select(
-      "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, binding_confidence, visibility, note, note_updated_at, status, reject_reason, reviewed_at, created_at",
-    )
+    .select("id, visibility, note, note_updated_at, status")
     .single();
   if (error) throw new Error(error.message);
-  return data as MyBenchmarkSubmission;
+  return data as Partial<MyBenchmarkSubmission>;
 }
 
 export async function withdrawMySubmission(id: number): Promise<void> {
@@ -138,45 +176,84 @@ export async function fetchPublicUserProfile(login: string): Promise<PublicUserP
 export async function fetchPublicUserSubmissions(login: string): Promise<PublicBenchmarkSubmission[]> {
   const client = getSupabaseBrowserClient();
   if (!client || !login.trim()) return [];
-  const { data, error } = await client
-    .from("public_benchmark_submissions")
-    .select(
-      "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, verified_at, created_at",
-    )
-    .eq("visibility", "public")
-    .eq("submitter_login", login.trim())
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (error) throw new Error(error.message);
-  return (data ?? []) as PublicBenchmarkSubmission[];
+  return withColumnFallbacks(PUBLIC_SUBMISSION_PROJECTIONS, async (columns) => {
+    const { data, error } = await client
+      .from("public_benchmark_submissions")
+      .select(columns)
+      .eq("visibility", "public")
+      .eq("submitter_login", login.trim())
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) throw new Error(error.message);
+    return (data ?? []) as unknown as PublicBenchmarkSubmission[];
+  });
 }
 
-export async function fetchPublicBenchmarks(): Promise<{
+export interface PublicBenchmarksResult {
   aggregates: PublicCommunityAggregate[];
   submissions: PublicBenchmarkSubmission[];
-}> {
+  aggregateTotal: number;
+  submissionTotal: number;
+}
+
+export async function fetchPublicBenchmarks(): Promise<PublicBenchmarksResult> {
   const client = getSupabaseBrowserClient();
-  if (!client) return { aggregates: [], submissions: [] };
-  const [aggRes, subRes] = await Promise.all([
-    client
-      .from("public_community_aggregates")
-      .select(
-        "artifact_id, hardware_class, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, median_tps, p25_tps, p75_tps, median_pass_rate, sample_count, contributor_count, updated_at",
-      )
-      .order("sample_count", { ascending: false })
-      .limit(200),
-    client
-      .from("public_benchmark_submissions")
-      .select(
-        "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, verified_at, created_at",
-      )
-      .order("verified_at", { ascending: false })
-      .limit(200),
+  if (!client) return { aggregates: [], submissions: [], aggregateTotal: 0, submissionTotal: 0 };
+  const [aggregates, submissions] = await Promise.all([
+    withColumnFallbacks([AGGREGATE_COLUMNS, LEGACY_AGGREGATE_COLUMNS], (columns) =>
+      fetchAllPages<PublicCommunityAggregate>(async (from, to, withCount) => {
+      const res = await client
+        .from("public_community_aggregates")
+        .select(columns, withCount ? { count: "exact" } : undefined)
+        .order("sample_count", { ascending: false })
+        .order("artifact_id")
+        .order("hardware_class")
+        .order("engine")
+        .order("backend")
+        .order("suite")
+        .order("bundle_version")
+        .order("reasoning_mode")
+        .order("speed_metric")
+        .range(from, to);
+      return { data: res.data as PublicCommunityAggregate[] | null, error: res.error, count: res.count };
+      }),
+    ),
+    withColumnFallbacks(PUBLIC_SUBMISSION_PROJECTIONS, (columns) =>
+      fetchAllPages<PublicBenchmarkSubmission>(async (from, to, withCount) => {
+      const res = await client
+        .from("public_benchmark_submissions")
+        .select(columns, withCount ? { count: "exact" } : undefined)
+        .order("verified_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to);
+      return { data: res.data as PublicBenchmarkSubmission[] | null, error: res.error, count: res.count };
+      }),
+    ),
   ]);
-  if (aggRes.error) throw new Error(aggRes.error.message);
-  if (subRes.error) throw new Error(subRes.error.message);
   return {
-    aggregates: (aggRes.data ?? []) as PublicCommunityAggregate[],
-    submissions: (subRes.data ?? []) as PublicBenchmarkSubmission[],
+    aggregates: aggregates.rows,
+    submissions: submissions.rows,
+    aggregateTotal: aggregates.total,
+    submissionTotal: submissions.total,
   };
+}
+
+const SVG_GALLERY_COLUMNS =
+  "submission_id, case_id, svg, artifact_id, engine, backend, bundle_version, reasoning_mode, speed_metric, speed_tps, hardware_label, hardware_class, submitter_login, submitter_avatar_url, verified_at";
+
+export async function fetchPublicBenchmarkSvgs(
+  from: number,
+  to: number,
+): Promise<{ rows: PublicBenchmarkSvg[]; total: number | null }> {
+  const client = getSupabaseBrowserClient();
+  if (!client) return { rows: [], total: 0 };
+  const { data, error, count } = await client
+    .from("public_benchmark_svgs")
+    .select(SVG_GALLERY_COLUMNS, from === 0 ? { count: "exact" } : undefined)
+    .order("verified_at", { ascending: false })
+    .order("submission_id", { ascending: false })
+    .order("case_id")
+    .range(from, to);
+  if (error) throw new Error(error.message);
+  return { rows: (data ?? []) as unknown as PublicBenchmarkSvg[], total: count };
 }

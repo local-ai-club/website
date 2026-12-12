@@ -165,7 +165,7 @@
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--vc-control-border);
-  border-radius: 999px;
+  border-radius: 0;
   background: transparent;
   color: var(--vc-ink);
   font-size: 0.875rem;

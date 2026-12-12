@@ -1,0 +1,259 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import EmbeddedPostgres from "embedded-postgres";
+import { Client } from "pg";
+import { describe, expect, it } from "vitest";
+
+import { canonicalizeUrl as appCanonicalizeUrl, sha1 as appSha1 } from "@/modules/ingest/normalize";
+import { toSearchField as appToSearchField } from "@/modules/search/tokenize";
+import {
+  canonicalizeUrl,
+  sha1Hex,
+  toSearchField,
+  validateFeedItemEdit,
+  validateSourceInput,
+  validateToolInput,
+  validateTopicInput,
+} from "../supabase/functions/admin-api/helpers";
+import {
+  isWorkflowDispatchConfigured,
+  triggerGitHubWorkflow,
+} from "../supabase/functions/admin-api/workflows";
+
+const ADMIN_USER_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+const NORMAL_USER_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+
+describe("admin-api helpers & workflow dispatch", () => {
+  it("matches app tokenize, canonicalizeUrl, and sha1 behavior", async () => {
+    const sampleText = "Ollama 本地大模型推理引擎 v0.9";
+    expect(toSearchField(sampleText)).toBe(appToSearchField(sampleText));
+
+    const urls = [
+      "https://github.com/ollama/ollama/?utm_source=x&b=2&a=1#readme",
+      "https://youtu.be/dQw4w9WgXcQ?si=abc",
+      "http://arxiv.org/pdf/2501.01234v2",
+    ];
+    for (const u of urls) {
+      expect(canonicalizeUrl(u)).toBe(appCanonicalizeUrl(u));
+    }
+    expect(await sha1Hex("https://example.com/a")).toBe(appSha1("https://example.com/a"));
+  });
+
+  it("validates tool, topic, source, and feed item inputs with clear fieldErrors", () => {
+    expect(validateToolInput({}).ok).toBe(false);
+    const validTool = validateToolInput({
+      slug: "ollama-test",
+      name: "Ollama",
+      tagline: "一行命令在本机跑开源模型",
+      summary: "这是一个超过四十个字的本地大模型运行工具简介，用于在个人电脑上一键拉取并运行开源大模型。",
+      bestFor: "想快速在本地跑模型的开发者",
+      highlights: ["一行命令拉取模型", "内置兼容 API 服务", "跨平台开箱即用"],
+      category: "inference",
+      platforms: ["macos", "linux"],
+      license: "MIT",
+      isOpenSource: true,
+      pricing: "open",
+      hardware: "cpu",
+      websiteUrl: "https://ollama.com",
+      repoUrl: "https://github.com/ollama/ollama",
+      topicSlugs: ["inference-engines"],
+    });
+    expect(validTool.ok).toBe(true);
+
+    const badTopic = validateTopicInput({ slug: "Bad Slug", name: "t", kicker: "k", summary: "short", body: "short" });
+    expect(badTopic.ok).toBe(false);
+    if (!badTopic.ok) {
+      expect(badTopic.fieldErrors.slug).toBeDefined();
+      expect(badTopic.fieldErrors.body).toBeDefined();
+    }
+
+    const querySourceMissingQuery = validateSourceInput({
+      name: "HN Local AI",
+      type: "hn_query",
+      trust: "community",
+    });
+    expect(querySourceMissingQuery.ok).toBe(false);
+    if (!querySourceMissingQuery.ok) {
+      expect(querySourceMissingQuery.fieldErrors.query).toBeDefined();
+    }
+
+    const validFeedEdit = validateFeedItemEdit({
+      titleZh: "中文标题",
+      summaryZh: "中文导读",
+      url: "https://example.com/post",
+      itemType: "blog",
+      topicSlugs: ["getting-started"],
+      isFeatured: true,
+    });
+    expect(validFeedEdit.ok).toBe(true);
+  });
+
+  it("dispatches deploy and ingest workflows on main only", async () => {
+    expect(isWorkflowDispatchConfigured({})).toBe(false);
+    expect(
+      isWorkflowDispatchConfigured({
+        GITHUB_DEPLOY_TOKEN: "ghp_test",
+        GITHUB_DEPLOY_REPO: "sunny0826/local-ai",
+      }),
+    ).toBe(true);
+
+    const rejected = await triggerGitHubWorkflow("deploy", {
+      GITHUB_DEPLOY_TOKEN: "ghp_test",
+      GITHUB_DEPLOY_REPO: "sunny0826/local-ai",
+      GITHUB_DEPLOY_REF: "dev",
+    });
+    expect(rejected.ok).toBe(false);
+
+    let capturedUrl = "";
+    let capturedBody = "";
+    const res = await triggerGitHubWorkflow(
+      "ingest",
+      {
+        GITHUB_DEPLOY_TOKEN: "ghp_test",
+        GITHUB_DEPLOY_REPO: "sunny0826/local-ai",
+      },
+      { forceDeploy: true },
+      async (input, init) => {
+        capturedUrl = String(input);
+        capturedBody = String(init?.body ?? "");
+        return new Response(null, { status: 204 });
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(capturedUrl).toContain("/workflows/ingest-and-deploy.yml/dispatches");
+    expect(JSON.parse(capturedBody)).toEqual({ ref: "main", inputs: { force_deploy: "true" } });
+  });
+});
+
+describe("0004_admin_github_auth migration, whitelist RLS & admin RPCs", () => {
+  it("enforces admin_github_accounts isolation, am_i_admin(), and triage queue ordering", async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "website-admin-auth-"));
+    const port = 54531;
+    const pg = new EmbeddedPostgres({
+      databaseDir: dataDir,
+      user: "postgres",
+      password: "postgres",
+      port,
+      persistent: false,
+    });
+
+    await pg.initialise();
+    await pg.start();
+    const admin = new Client({ connectionString: `postgres://postgres:postgres@127.0.0.1:${port}/postgres` });
+    await admin.connect();
+
+    try {
+      await admin.query(`
+        CREATE ROLE anon NOLOGIN;
+        CREATE ROLE authenticated NOLOGIN;
+        CREATE ROLE service_role NOLOGIN BYPASSRLS;
+        GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+        CREATE SCHEMA auth;
+        CREATE TABLE auth.users (id uuid PRIMARY KEY);
+        CREATE TABLE auth.identities (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+          provider text NOT NULL,
+          provider_id text NOT NULL,
+          identity_data jsonb NOT NULL DEFAULT '{}'::jsonb,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+          SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid;
+        $$;
+        GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+        GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated, service_role;
+      `);
+
+      const migrations = [
+        "0000_init.sql",
+        "0001_harden_rls_constraints_and_indexes.sql",
+        "0002_community_benchmarks.sql",
+        "0003_community_rls_and_rpcs.sql",
+        "0004_admin_github_auth.sql",
+      ];
+      for (const file of migrations) {
+        const sqlText = fs.readFileSync(path.resolve("drizzle", file), "utf8");
+        const statements = sqlText.split("--> statement-breakpoint").map((s) => s.trim()).filter(Boolean);
+        for (const stmt of statements) {
+          await admin.query(stmt);
+        }
+      }
+
+      // 1. Seeded sunny0826 admin exists
+      const seeded = await admin.query(
+        `SELECT github_id, github_login, enabled FROM public.admin_github_accounts WHERE github_id = '24563928'`,
+      );
+      expect(seeded.rows).toEqual([{ github_id: "24563928", github_login: "sunny0826", enabled: true }]);
+
+      // 2. Create two GitHub users: sunny0826 (24563928) and regular user (99999999)
+      await admin.query(`INSERT INTO auth.users (id) VALUES ($1), ($2)`, [ADMIN_USER_ID, NORMAL_USER_ID]);
+      await admin.query(
+        `INSERT INTO auth.identities (user_id, provider, provider_id, identity_data) VALUES
+          ($1, 'github', '24563928', '{"user_name":"sunny0826","full_name":"Xudong Guo"}'::jsonb),
+          ($2, 'github', '99999999', '{"user_name":"regular-dev","full_name":"Regular Dev"}'::jsonb)`,
+        [ADMIN_USER_ID, NORMAL_USER_ID],
+      );
+
+      // 3. Authenticated cannot read admin_github_accounts or call admin_queue_counts()
+      await admin.query(`BEGIN`);
+      await admin.query(`SET LOCAL ROLE authenticated`);
+      await admin.query(`SELECT set_config('request.jwt.claim.sub', $1, true)`, [ADMIN_USER_ID]);
+      await expect(admin.query(`SELECT * FROM public.admin_github_accounts`)).rejects.toThrow(/permission denied/);
+      await admin.query(`ROLLBACK`);
+
+      await admin.query(`BEGIN`);
+      await admin.query(`SET LOCAL ROLE authenticated`);
+      await admin.query(`SELECT set_config('request.jwt.claim.sub', $1, true)`, [ADMIN_USER_ID]);
+      await expect(admin.query(`SELECT public.admin_queue_counts()`)).rejects.toThrow(/permission denied/);
+      await admin.query(`ROLLBACK`);
+
+      // 4. am_i_admin() returns true for sunny0826, false for regular-dev, false for anon
+      await admin.query(`BEGIN`);
+      await admin.query(`SET LOCAL ROLE authenticated`);
+      await admin.query(`SELECT set_config('request.jwt.claim.sub', $1, true)`, [ADMIN_USER_ID]);
+      const isAdminRes = await admin.query(`SELECT public.am_i_admin() AS ok`);
+      expect(isAdminRes.rows[0].ok).toBe(true);
+      await admin.query(`COMMIT`);
+
+      await admin.query(`BEGIN`);
+      await admin.query(`SET LOCAL ROLE authenticated`);
+      await admin.query(`SELECT set_config('request.jwt.claim.sub', $1, true)`, [NORMAL_USER_ID]);
+      const isRegularRes = await admin.query(`SELECT public.am_i_admin() AS ok`);
+      expect(isRegularRes.rows[0].ok).toBe(false);
+      await admin.query(`COMMIT`);
+
+      await admin.query(`BEGIN`);
+      await admin.query(`SET LOCAL ROLE anon`);
+      await expect(admin.query(`SELECT public.am_i_admin()`)).rejects.toThrow(/permission denied/);
+      await admin.query(`ROLLBACK`);
+
+      // 5. Verify triage ordering in admin_list_queue_items()
+      const srcRes = await admin.query(
+        `INSERT INTO public.sources (name, type, url, trust) VALUES ('Test RSS', 'rss', 'https://example.com/rss', 'official') RETURNING id`,
+      );
+      const sourceId = srcRes.rows[0].id as number;
+      await admin.query(
+        `INSERT INTO public.feed_items (source_id, external_id, url, canonical_url, dedupe_key, title, item_type, score, status, raw) VALUES
+          ($1, 'e1', 'https://example.com/1', 'https://example.com/1', 'd1', 'Reject item', 'blog', 9, 'pending', '{"triage":{"verdict":"reject"}}'::jsonb),
+          ($1, 'e2', 'https://example.com/2', 'https://example.com/2', 'd2', 'Untriaged item', 'blog', 8, 'pending', '{}'::jsonb),
+          ($1, 'e3', 'https://example.com/3', 'https://example.com/3', 'd3', 'Maybe item', 'blog', 5, 'pending', '{"triage":{"verdict":"maybe"}}'::jsonb),
+          ($1, 'e4', 'https://example.com/4', 'https://example.com/4', 'd4', 'Approve item', 'blog', 3, 'pending', '{"triage":{"verdict":"approve"}}'::jsonb)`,
+        [sourceId],
+      );
+
+      const queueRes = await admin.query(`SELECT public.admin_list_queue_items('pending', 1, 20, NULL, NULL, NULL) AS res`);
+      const titles = (queueRes.rows[0].res.items as Array<{ title: string }>).map((r) => r.title);
+      expect(titles).toEqual(["Approve item", "Maybe item", "Untriaged item", "Reject item"]);
+
+      const countsRes = await admin.query(`SELECT public.admin_queue_counts() AS counts`);
+      expect(countsRes.rows[0].counts).toEqual({ pending: 4, approved: 0, rejected: 0, archived: 0 });
+    } finally {
+      await admin.end();
+      await pg.stop();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});

@@ -4,10 +4,12 @@ import { asc, eq } from "drizzle-orm";
 import { feedItems, sources, tools, topics, type Database } from "@/db";
 import { formatFullDate } from "@/lib/format";
 import { readAllBlogPosts } from "@/modules/blog/store";
+import { fetchOfficialCatalogSha256 } from "@/modules/community/official-catalog";
 import { newestFirst } from "@/modules/search/search-queries";
 
 export interface PublicContentFingerprint {
   hash: string;
+  officialCatalogSha256: string | null;
   counts: {
     tools: number;
     topics: number;
@@ -16,8 +18,25 @@ export interface PublicContentFingerprint {
   };
 }
 
-export async function computePublicContentHash(db: Database): Promise<PublicContentFingerprint> {
-  const [toolRows, topicRows, blogPosts, feedRows] = await Promise.all([
+export function hashPublicContentPayload(payload: {
+  tools: unknown[];
+  topics: unknown[];
+  posts: unknown[];
+  feedItems: unknown[];
+  officialCatalogSha256: string | null;
+}): string {
+  return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+}
+
+export async function computePublicContentHash(
+  db: Database,
+  options?: { officialCatalogSha256?: string | null },
+): Promise<PublicContentFingerprint> {
+  const catalogShaPromise =
+    options && "officialCatalogSha256" in options
+      ? Promise.resolve(options.officialCatalogSha256 ?? null)
+      : fetchOfficialCatalogSha256();
+  const [toolRows, topicRows, blogPosts, feedRows, officialCatalogSha256] = await Promise.all([
     db
       .select({
         slug: tools.slug,
@@ -82,9 +101,10 @@ export async function computePublicContentHash(db: Database): Promise<PublicCont
       .innerJoin(sources, eq(sources.id, feedItems.sourceId))
       .where(eq(feedItems.status, "approved"))
       .orderBy(...newestFirst),
+    catalogShaPromise,
   ]);
 
-  const payload = JSON.stringify({
+  const hash = hashPublicContentPayload({
     tools: toolRows.map((row) => ({
       ...row,
       // starsFetchedAt 按页面展示的日期粒度入哈希，同日重复刷新星标不触发重构建。
@@ -112,11 +132,12 @@ export async function computePublicContentHash(db: Database): Promise<PublicCont
       ...row,
       publishedAt: row.publishedAt?.toISOString() ?? null,
     })),
+    officialCatalogSha256,
   });
 
-  const hash = createHash("sha256").update(payload).digest("hex");
   return {
     hash,
+    officialCatalogSha256,
     counts: {
       tools: toolRows.length,
       topics: topicRows.length,

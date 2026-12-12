@@ -38,20 +38,45 @@ describe("community submission schema & edge validator parity", () => {
     const edgeOut = parseCommunitySubmission(validPayload);
     expect(edgeOut).toEqual(zodOut);
 
+    const withMetrics = {
+      ...validPayload,
+      peak_gpu_mem_bytes: 9_000_000_000,
+      decode_tps: 62.5,
+      output_tps: 55.1,
+      latency_p50_ms: 1800,
+      latency_p95_ms: 3200.5,
+      context_size: 8192,
+    };
+    expect(parseCommunitySubmission(withMetrics)).toEqual(communitySubmissionInputSchema.parse(withMetrics));
+    expect(parseCommunitySubmission(validPayload)).toMatchObject({ peak_gpu_mem_bytes: null, context_size: null });
+
     const padded = { ...validPayload, scorer_version: " phase2.v3 " };
     expect(parseCommunitySubmission(padded)).toEqual(communitySubmissionInputSchema.parse(padded));
+
+    const withModel = {
+      ...validPayload,
+      model_title: " Qwen4-35B-A3B Balanced ",
+      model_quantization: "IQ3_XXS",
+      model_publisher: "Qwen",
+    };
+    expect(parseCommunitySubmission(withModel)).toEqual(communitySubmissionInputSchema.parse(withModel));
+    expect(parseCommunitySubmission(withModel)).toMatchObject({ model_title: "Qwen4-35B-A3B Balanced" });
   });
 
   it("rejects overlong sha256, overlong artifact_id, missing nullable metrics, and invalid mode in both", () => {
     const invalidCases: Record<string, unknown>[] = [
       { ...validPayload, source_manifest_sha256: "a".repeat(65) },
       { ...validPayload, artifact_id: "x".repeat(161) },
+      { ...validPayload, model_title: "x".repeat(161) },
       { ...validPayload, reasoning_mode: "auto" },
       { ...validPayload, note: "x".repeat(281) },
       { ...validPayload, visibility: null },
       { ...validPayload, binding_confidence: null },
       { ...validPayload, bundle_version: "4.0.0" },
       { ...validPayload, scorer_version: "phase2.v9" },
+      { ...validPayload, latency_p50_ms: -1 },
+      { ...validPayload, peak_gpu_mem_bytes: 1.5 },
+      { ...validPayload, context_size: 0 },
       (() => {
         const { speed_tps: _omit, ...rest } = validPayload;
         void _omit;
@@ -59,6 +84,38 @@ describe("community submission schema & edge validator parity", () => {
       })(),
     ];
 
+    for (const sample of invalidCases) {
+      expect(communitySubmissionInputSchema.safeParse(sample).success).toBe(false);
+      expect(() => parseCommunitySubmission(sample)).toThrow();
+    }
+  });
+
+  it("accepts SVG outputs only for zh-svg-pelican, with identical results in both validators", () => {
+    const pelican = {
+      ...validPayload,
+      suite: "zh-svg-pelican",
+      bundle_version: "1.0.0",
+      passed: null,
+      total: null,
+      pass_rate: null,
+      svg_outputs: [
+        { case_id: "svg-pelican-01", svg: '<?xml version="1.0"?>\n<svg viewBox="0 0 10 10"><rect width="4" height="4"/></svg>' },
+      ],
+    };
+    expect(parseCommunitySubmission(pelican)).toEqual(communitySubmissionInputSchema.parse(pelican));
+    expect(parseCommunitySubmission(validPayload).svg_outputs).toEqual([]);
+
+    const svg = pelican.svg_outputs[0];
+    const invalidCases: Record<string, unknown>[] = [
+      { ...validPayload, svg_outputs: [svg] },
+      { ...pelican, svg_outputs: [svg, svg] },
+      { ...pelican, svg_outputs: Array.from({ length: 5 }, (_, i) => ({ ...svg, case_id: `c${i}` })) },
+      { ...pelican, svg_outputs: [{ ...svg, case_id: "../etc" }] },
+      { ...pelican, svg_outputs: [{ ...svg, svg: "<div>not svg</div>" }] },
+      { ...pelican, svg_outputs: [{ ...svg, svg: '<!DOCTYPE svg [<!ENTITY x "y">]><svg>&x;</svg>' }] },
+      { ...pelican, svg_outputs: [{ ...svg, svg: `<svg>${"x".repeat(64 * 1024)}</svg>` }] },
+      { ...pelican, svg_outputs: {} },
+    ];
     for (const sample of invalidCases) {
       expect(communitySubmissionInputSchema.safeParse(sample).success).toBe(false);
       expect(() => parseCommunitySubmission(sample)).toThrow();
@@ -115,6 +172,8 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
         "0001_harden_rls_constraints_and_indexes.sql",
         "0002_community_benchmarks.sql",
         "0003_community_rls_and_rpcs.sql",
+        "0005_community_report_metrics.sql",
+        "0006_pelican_svg_gallery.sql",
       ]) {
         const sqlText = fs.readFileSync(path.join(drizzleDir, file), "utf8");
         const statements = sqlText
@@ -183,6 +242,10 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
           total: 120,
           pass_rate: 0.916,
           peak_mem_bytes: 5_000_000_000,
+          peak_gpu_mem_bytes: mode === "on" ? 7_000_000_000 : null,
+          latency_p50_ms: 1200,
+          latency_p95_ms: 2400,
+          context_size: 8192,
           hardware_label: "M4 Max",
           hardware_class: "m4-max",
           visibility,
@@ -256,11 +319,54 @@ describe("0002_community_benchmarks migration, auth lifecycle, ingest RPC & RLS"
       expect(cols).toContain("verified_at");
       expect(pub.rows[0].submitter_login).toBeNull();
       expect(pub.rows[1].submitter_login).toBe("alice");
+      expect(cols).toEqual(expect.arrayContaining(["peak_gpu_mem_bytes", "decode_tps", "latency_p50_ms", "context_size"]));
+      expect(pub.rows[0]).toMatchObject({ decode_tps: 62.5, output_tps: null, latency_p50_ms: 1200, context_size: 8192 });
+      const gpu = await admin.query(
+        "SELECT peak_gpu_mem_bytes FROM public.benchmark_submissions WHERE reasoning_mode = 'on' LIMIT 1",
+      );
+      expect(gpu.rows[0].peak_gpu_mem_bytes).toBe("7000000000");
 
       const agg = await runAs("anon", null, (c) => c.query("SELECT * FROM public.public_community_aggregates"));
       expect(agg.rows).toHaveLength(1);
       expect(agg.rows[0].sample_count).toBe(3);
       expect(agg.rows[0].contributor_count).toBe(2);
+      expect(agg.rows[0].median_peak_mem_bytes).toBe(5_000_000_000);
+      expect(agg.rows[0].median_latency_p50_ms).toBe(1200);
+
+      // Pelican SVG gallery exposes only approved zh-svg-pelican artworks
+      const pelicanSvg = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
+      const makePelican = (sha: string) =>
+        JSON.stringify({
+          ...JSON.parse(makePayload(sha, "off", "public")),
+          suite: "zh-svg-pelican",
+          bundle_version: "1.0.0",
+          passed: null,
+          total: null,
+          pass_rate: null,
+          svg_outputs: [{ case_id: "svg-pelican-01", svg: pelicanSvg }],
+        });
+      const pelicanApproved = await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 20) AS r", [
+        USER_B,
+        makePelican("1".repeat(64)),
+      ]);
+      await admin.query("SELECT public.ingest_benchmark_submission($1, $2::jsonb, 20) AS r", [
+        USER_B,
+        makePelican("2".repeat(64)),
+      ]);
+      await admin.query("UPDATE public.benchmark_submissions SET status = 'approved', reviewed_at = now() WHERE id = $1", [
+        pelicanApproved.rows[0].r.submission_id,
+      ]);
+      const gallery = await runAs("anon", null, (c) => c.query("SELECT * FROM public.public_benchmark_svgs"));
+      expect(gallery.rows).toHaveLength(1);
+      expect(gallery.rows[0]).toMatchObject({
+        submission_id: String(pelicanApproved.rows[0].r.submission_id),
+        case_id: "svg-pelican-01",
+        svg: pelicanSvg,
+        submitter_login: "bob",
+      });
+      const galleryCols = gallery.fields.map((f) => f.name);
+      expect(galleryCols).not.toContain("user_id");
+      expect(galleryCols).not.toContain("payload");
 
       // Column grants block status/score tampering
       await expect(

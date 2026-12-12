@@ -94,6 +94,7 @@ export interface StaticBlogPayload {
 
 export interface StaticSiteMeta {
   contentHash: string;
+  officialCatalogSha256?: string | null;
   generatedAt: string;
   counts: {
     tools: number;

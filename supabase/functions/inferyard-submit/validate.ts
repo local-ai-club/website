@@ -1,7 +1,13 @@
-export const MAX_BODY_BYTES = 64 * 1024;
+export const MAX_SVG_OUTPUTS = 4;
+export const MAX_SVG_BYTES = 64 * 1024;
+export const MAX_BODY_BYTES = 64 * 1024 + MAX_SVG_OUTPUTS * MAX_SVG_BYTES * 2;
 export const MAX_SUBMISSIONS_PER_HOUR = 20;
+export const SVG_SUITE = "zh-svg-pelican";
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
+const SVG_CASE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const SVG_OPEN_TAG_RE = /<(?:[A-Za-z_][\w.-]*:)?svg[\s>/]/i;
+const SVG_FORBIDDEN_DECL_RE = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
 const SUPPORTED_SUITE_MAJORS: Record<string, string> = {
   "zh-core": "3",
   "zh-svg-pelican": "1",
@@ -15,6 +21,9 @@ export interface ValidSubmission {
   source_manifest_sha256: string;
   artifact_id: string;
   model_source_ref: string;
+  model_title: string;
+  model_quantization: string;
+  model_publisher: string;
   binding_confidence: "catalog_matched" | "unmatched_local";
   engine: string;
   backend: string;
@@ -28,10 +37,53 @@ export interface ValidSubmission {
   total: number | null;
   pass_rate: number | null;
   peak_mem_bytes: number | null;
+  peak_gpu_mem_bytes: number | null;
+  decode_tps: number | null;
+  output_tps: number | null;
+  latency_p50_ms: number | null;
+  latency_p95_ms: number | null;
+  context_size: number | null;
   hardware_label: string;
   hardware_class: string;
   visibility: "public" | "anonymous";
   note: string;
+  svg_outputs: SvgOutput[];
+}
+
+export interface SvgOutput {
+  case_id: string;
+  svg: string;
+}
+
+function utf8Length(s: string): number {
+  return new TextEncoder().encode(s).byteLength;
+}
+
+export function isAcceptableSvg(svg: string): boolean {
+  return (
+    svg.trim().length > 0 &&
+    utf8Length(svg) <= MAX_SVG_BYTES &&
+    SVG_OPEN_TAG_RE.test(svg) &&
+    !SVG_FORBIDDEN_DECL_RE.test(svg)
+  );
+}
+
+function parseSvgOutputs(obj: Record<string, unknown>, suite: string): SvgOutput[] {
+  const raw = obj.svg_outputs;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_SVG_OUTPUTS) throw new Error("invalid_svg_outputs");
+  if (raw.length > 0 && suite !== SVG_SUITE) throw new Error("svg_outputs_not_allowed");
+  const seen = new Set<string>();
+  return raw.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("invalid_svg_outputs");
+    const { case_id: caseId, svg } = item as Record<string, unknown>;
+    if (typeof caseId !== "string" || !SVG_CASE_ID_RE.test(caseId) || seen.has(caseId)) {
+      throw new Error("invalid_svg_outputs");
+    }
+    if (typeof svg !== "string" || !isAcceptableSvg(svg)) throw new Error("invalid_svg_outputs");
+    seen.add(caseId);
+    return { case_id: caseId, svg };
+  });
 }
 
 function reqString(obj: Record<string, unknown>, key: string, maxLen: number): string {
@@ -66,6 +118,16 @@ function nullableNumber(
   }
   if (integerOnly && !Number.isInteger(val)) throw new Error(`invalid_${key}`);
   return val;
+}
+
+function optionalNumber(
+  obj: Record<string, unknown>,
+  key: string,
+  min: number,
+  max: number,
+  integerOnly: boolean,
+): number | null {
+  return obj[key] === undefined ? null : nullableNumber(obj, key, min, max, integerOnly);
 }
 
 export function parseCommunitySubmission(raw: unknown): ValidSubmission {
@@ -113,6 +175,9 @@ export function parseCommunitySubmission(raw: unknown): ValidSubmission {
     source_manifest_sha256: rawSha,
     artifact_id: artifactId,
     model_source_ref: optString(obj, "model_source_ref", 320),
+    model_title: optString(obj, "model_title", 160),
+    model_quantization: optString(obj, "model_quantization", 64),
+    model_publisher: optString(obj, "model_publisher", 120),
     binding_confidence: binding,
     engine,
     backend,
@@ -126,9 +191,16 @@ export function parseCommunitySubmission(raw: unknown): ValidSubmission {
     total: nullableNumber(obj, "total", 1, 100000, true),
     pass_rate: nullableNumber(obj, "pass_rate", 0, 1, false),
     peak_mem_bytes: nullableNumber(obj, "peak_mem_bytes", 0, Number.MAX_SAFE_INTEGER, true),
+    peak_gpu_mem_bytes: optionalNumber(obj, "peak_gpu_mem_bytes", 0, Number.MAX_SAFE_INTEGER, true),
+    decode_tps: optionalNumber(obj, "decode_tps", 0.0001, 100000, false),
+    output_tps: optionalNumber(obj, "output_tps", 0.0001, 100000, false),
+    latency_p50_ms: optionalNumber(obj, "latency_p50_ms", 0, 86_400_000, false),
+    latency_p95_ms: optionalNumber(obj, "latency_p95_ms", 0, 86_400_000, false),
+    context_size: optionalNumber(obj, "context_size", 1, 10_000_000, true),
     hardware_label: hardwareLabel,
     hardware_class: hardwareClass,
     visibility,
     note: optString(obj, "note", 280),
+    svg_outputs: parseSvgOutputs(obj, suite),
   };
 }

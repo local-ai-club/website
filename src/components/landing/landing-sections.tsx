@@ -4,6 +4,7 @@ import {
   HardwareEffectPlate,
   type PartialFilterSettings,
 } from "@/components/landing/hardware-effect-plate";
+import { StackIndex, StickyPane } from "@/components/landing/landing-stack-pane";
 import { asRoute } from "@/lib/routes";
 import { HARDWARE_SPECIMENS, MEMORY_PRINCIPLES } from "@/modules/landing/data";
 
@@ -31,7 +32,7 @@ export function HardwareFeatureStack() {
   return (
     <section className="v-section v-section--stack" aria-labelledby="stack-title">
       <div className="v-container v-sticky-stack">
-        <div className="v-pane-sticky">
+        <StickyPane>
           <h2 id="stack-title">先看内存，再看带宽</h2>
           <p className="v-lead v-section__lead">
             本地运行模型，最先卡住你的往往不是峰值算力，而是内存容量、内存带宽与软件后端。
@@ -46,16 +47,9 @@ export function HardwareFeatureStack() {
             ))}
           </dl>
 
-          <ol className="v-stack-index" aria-label="三类桌面硬件形态">
-            {HARDWARE_SPECIMENS.map((item) => (
-              <li key={item.id} className="v-stack-index__item">
-                <a href={`#hw-${item.id}`} className="v-stack-index__link">
-                  <span className="v-stack-index__name">{item.name}</span>
-                  <span className="v-stack-index__arch">{item.architecture}</span>
-                </a>
-              </li>
-            ))}
-          </ol>
+          <StackIndex
+            items={HARDWARE_SPECIMENS.map(({ id, name, architecture }) => ({ id, name, architecture }))}
+          />
 
           <div className="v-stack-cta">
             <Link href="/topics/hardware-guide" className="v-btn v-btn--line">
@@ -65,7 +59,7 @@ export function HardwareFeatureStack() {
               原创博客：从 Hugging Face 算清显存与带宽
             </Link>
           </div>
-        </div>
+        </StickyPane>
 
         <div className="v-pane-scroll">
           {HARDWARE_SPECIMENS.map((item, index) => (
@@ -87,7 +81,7 @@ export function HardwareFeatureStack() {
                 <div className="v-hw-caption">
                   <h3>{item.name}</h3>
                   <Link href={asRoute(item.directoryHref)} className="v-text-link">
-                    筛选目录
+                    {item.directoryLabel} →
                   </Link>
                 </div>
 

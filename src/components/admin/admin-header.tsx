@@ -4,7 +4,6 @@ import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { usePathname } from "next/navigation";
 
-import { logoutAction } from "@/app/admin/actions";
 import { useMounted } from "@/lib/mounted";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -48,7 +47,15 @@ function NavWithPathname() {
   return <NavList pathname={usePathname()} />;
 }
 
-export function AdminHeader() {
+export function AdminHeader({
+  adminLogin,
+  onSignOut,
+  signingOut = false,
+}: {
+  adminLogin?: string;
+  onSignOut?: () => void | Promise<void>;
+  signingOut?: boolean;
+}) {
   return (
     <header className="sticky top-0 z-40 border-b border-rule-strong bg-bar text-bar-fg">
       <div className="page-container flex flex-wrap items-center gap-x-5 gap-y-2 py-3 lg:h-[72px] lg:py-0">
@@ -65,16 +72,28 @@ export function AdminHeader() {
           {useMounted() ? <NavWithPathname /> : <NavList pathname={null} />}
         </nav>
 
-        <form action={logoutAction} className="order-2 ml-auto flex items-center gap-2 sm:order-3">
+        <div className="order-2 ml-auto flex items-center gap-2 sm:order-3">
+          {adminLogin && (
+            <Link
+              href="/me"
+              className="hidden border border-rule px-2 py-1 font-mono text-xs leading-none text-ink-2 no-underline transition-colors hover:border-ink hover:text-ink sm:inline-flex"
+            >
+              @{adminLogin}
+            </Link>
+          )}
           <ThemeToggle />
-          <button
-            type="submit"
-            className="inline-flex h-9 cursor-pointer items-center gap-1.5 px-3 font-mono text-xs leading-none tracking-[0.16em] text-bar-muted uppercase transition-colors hover:text-ink"
-          >
-            <LogOut className="h-4 w-4" strokeWidth={1.5} aria-hidden />
-            退出登录
-          </button>
-        </form>
+          {onSignOut && (
+            <button
+              type="button"
+              disabled={signingOut}
+              onClick={() => void onSignOut()}
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 px-3 font-mono text-xs leading-none tracking-[0.16em] text-bar-muted uppercase transition-colors hover:text-ink disabled:opacity-50"
+            >
+              <LogOut className="h-4 w-4" strokeWidth={1.5} aria-hidden />
+              {signingOut ? "退出中" : "退出登录"}
+            </button>
+          )}
+        </div>
       </div>
     </header>
   );

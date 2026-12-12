@@ -1,0 +1,102 @@
+import type {
+  BenchmarkFilters,
+  BenchmarkTab,
+  PlatformFilter,
+  ReasoningFilter,
+  SortDir,
+  SortKey,
+} from "@/modules/community/benchmark-rows";
+import type { GroupBy } from "@/modules/community/benchmark-dimensions";
+
+export interface BenchmarkViewState extends BenchmarkFilters {
+  tab: BenchmarkTab;
+  group: GroupBy;
+  sort: SortKey;
+  dir: SortDir;
+}
+
+export const DEFAULT_VIEW_STATE: BenchmarkViewState = {
+  tab: "official",
+  query: "",
+  hardware: "all",
+  platform: "all",
+  reasoning: "all",
+  engine: "all",
+  quant: "all",
+  suite: "all",
+  group: "auto",
+  sort: "pass_rate",
+  dir: "desc",
+};
+
+const TABS: readonly BenchmarkTab[] = ["official", "aggregates", "submissions"];
+const PLATFORMS: readonly PlatformFilter[] = ["all", "huggingface", "modelscope"];
+const REASONING: readonly ReasoningFilter[] = ["all", "off", "on"];
+const SORT_KEYS: readonly SortKey[] = ["pass_rate", "speed", "memory", "latency", "date"];
+const GROUPS: readonly GroupBy[] = ["auto", "model", "hardware", "engine", "quant", "none"];
+const SORT_DIRS: readonly SortDir[] = ["desc", "asc"];
+
+function pick<T extends string>(value: string | null, allowed: readonly T[], fallback: T): T {
+  return value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+export function parseViewState(queryString: string): BenchmarkViewState {
+  const params = new URLSearchParams(queryString);
+  const d = DEFAULT_VIEW_STATE;
+  return {
+    tab: pick(params.get("tab"), TABS, d.tab),
+    query: params.get("q") ?? d.query,
+    hardware: params.get("hw")?.trim() || d.hardware,
+    platform: pick(params.get("platform"), PLATFORMS, d.platform),
+    reasoning: pick(params.get("reasoning"), REASONING, d.reasoning),
+    engine: params.get("engine")?.trim() || d.engine,
+    quant: params.get("quant")?.trim() || d.quant,
+    suite: params.get("suite")?.trim() || d.suite,
+    group: pick(params.get("group"), GROUPS, d.group),
+    sort: pick(params.get("sort"), SORT_KEYS, d.sort),
+    dir: pick(params.get("dir"), SORT_DIRS, d.dir),
+  };
+}
+
+export function serializeViewState(state: BenchmarkViewState): string {
+  const d = DEFAULT_VIEW_STATE;
+  const params = new URLSearchParams();
+  if (state.tab !== d.tab) params.set("tab", state.tab);
+  if (state.query.trim() !== "") params.set("q", state.query);
+  if (state.hardware !== d.hardware) params.set("hw", state.hardware);
+  if (state.platform !== d.platform) params.set("platform", state.platform);
+  if (state.reasoning !== d.reasoning) params.set("reasoning", state.reasoning);
+  if (state.engine !== d.engine) params.set("engine", state.engine);
+  if (state.quant !== d.quant) params.set("quant", state.quant);
+  if (state.suite !== d.suite) params.set("suite", state.suite);
+  if (state.group !== d.group) params.set("group", state.group);
+  if (state.sort !== d.sort) params.set("sort", state.sort);
+  if (state.dir !== d.dir) params.set("dir", state.dir);
+  return params.toString();
+}
+
+export function hasActiveFilters(state: BenchmarkViewState): boolean {
+  const d = DEFAULT_VIEW_STATE;
+  return (
+    state.query.trim() !== "" ||
+    state.hardware !== d.hardware ||
+    state.platform !== d.platform ||
+    state.reasoning !== d.reasoning ||
+    state.engine !== d.engine ||
+    state.quant !== d.quant ||
+    state.suite !== d.suite
+  );
+}
+
+export function clearedFilters(): BenchmarkFilters {
+  const d = DEFAULT_VIEW_STATE;
+  return {
+    query: d.query,
+    hardware: d.hardware,
+    platform: d.platform,
+    reasoning: d.reasoning,
+    engine: d.engine,
+    quant: d.quant,
+    suite: d.suite,
+  };
+}

@@ -29,12 +29,36 @@ export const SUPPORTED_SUITE_MAJORS: Record<string, string> = {
 
 export const SUPPORTED_SCORER_VERSIONS = ["phase2.v3", "phase2.v2", "phase2.v1"] as const;
 
+export const SVG_SUITE = "zh-svg-pelican";
+export const MAX_SVG_OUTPUTS = 4;
+export const MAX_SVG_BYTES = 64 * 1024;
+
+const SVG_OPEN_TAG_RE = /<(?:[A-Za-z_][\w.-]*:)?svg[\s>/]/i;
+const SVG_FORBIDDEN_DECL_RE = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
+
+export function isAcceptableSvg(svg: string): boolean {
+  return (
+    svg.trim().length > 0 &&
+    new TextEncoder().encode(svg).byteLength <= MAX_SVG_BYTES &&
+    SVG_OPEN_TAG_RE.test(svg) &&
+    !SVG_FORBIDDEN_DECL_RE.test(svg)
+  );
+}
+
+const svgOutputSchema = z.object({
+  case_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
+  svg: z.string().refine(isAcceptableSvg),
+});
+
 export const communitySubmissionInputSchema = z
   .object({
     schema_version: z.literal(COMMUNITY_SUBMISSION_SCHEMA_VERSION),
     source_manifest_sha256: z.string().regex(/^[a-f0-9]{64}$/),
     artifact_id: z.string().trim().min(1).max(160),
     model_source_ref: z.string().trim().max(320).optional().default(""),
+    model_title: z.string().trim().max(160).optional().default(""),
+    model_quantization: z.string().trim().max(64).optional().default(""),
+    model_publisher: z.string().trim().max(120).optional().default(""),
     binding_confidence: z.enum(BINDING_CONFIDENCES).optional().default("catalog_matched"),
     engine: z.string().trim().min(1).max(64),
     backend: z.string().trim().min(1).max(64),
@@ -48,10 +72,17 @@ export const communitySubmissionInputSchema = z
     total: z.number().int().min(1).max(100000).nullable(),
     pass_rate: z.number().finite().min(0).max(1).nullable(),
     peak_mem_bytes: z.number().int().min(0).nullable(),
+    peak_gpu_mem_bytes: z.number().int().min(0).nullable().optional().default(null),
+    decode_tps: z.number().finite().min(0.0001).max(100000).nullable().optional().default(null),
+    output_tps: z.number().finite().min(0.0001).max(100000).nullable().optional().default(null),
+    latency_p50_ms: z.number().finite().min(0).max(86_400_000).nullable().optional().default(null),
+    latency_p95_ms: z.number().finite().min(0).max(86_400_000).nullable().optional().default(null),
+    context_size: z.number().int().min(1).max(10_000_000).nullable().optional().default(null),
     hardware_label: z.string().trim().min(1).max(160),
     hardware_class: z.string().trim().min(1).max(120),
     visibility: z.enum(SUBMISSION_VISIBILITIES).optional().default("public"),
     note: z.string().trim().max(280).optional().default(""),
+    svg_outputs: z.array(svgOutputSchema).max(MAX_SVG_OUTPUTS).optional().default([]),
   })
   .superRefine((val, ctx) => {
     const wantMajor = SUPPORTED_SUITE_MAJORS[val.suite];
@@ -61,6 +92,12 @@ export const communitySubmissionInputSchema = z
         path: ["bundle_version"],
         message: "unsupported_suite_or_bundle_version",
       });
+    }
+    if (val.svg_outputs.length > 0 && val.suite !== SVG_SUITE) {
+      ctx.addIssue({ code: "custom", path: ["svg_outputs"], message: "svg_outputs_not_allowed" });
+    }
+    if (new Set(val.svg_outputs.map((o) => o.case_id)).size !== val.svg_outputs.length) {
+      ctx.addIssue({ code: "custom", path: ["svg_outputs"], message: "invalid_svg_outputs" });
     }
   });
 
@@ -87,7 +124,17 @@ export interface PublicUserProfile {
   created_at: string;
 }
 
-export interface MyBenchmarkSubmission {
+export interface ReportMetrics {
+  peak_mem_bytes: number | null;
+  peak_gpu_mem_bytes: number | null;
+  decode_tps: number | null;
+  output_tps: number | null;
+  latency_p50_ms: number | null;
+  latency_p95_ms: number | null;
+  context_size: number | null;
+}
+
+export interface MyBenchmarkSubmission extends ReportMetrics {
   id: number;
   artifact_id: string;
   engine: string;
@@ -101,7 +148,6 @@ export interface MyBenchmarkSubmission {
   passed: number | null;
   total: number | null;
   pass_rate: number | null;
-  peak_mem_bytes: number | null;
   hardware_label: string;
   hardware_class: string;
   binding_confidence: BindingConfidence;
@@ -114,7 +160,7 @@ export interface MyBenchmarkSubmission {
   created_at: string;
 }
 
-export interface PublicBenchmarkSubmission {
+export interface PublicBenchmarkSubmission extends ReportMetrics {
   id: number;
   artifact_id: string;
   engine: string;
@@ -128,7 +174,6 @@ export interface PublicBenchmarkSubmission {
   passed: number | null;
   total: number | null;
   pass_rate: number | null;
-  peak_mem_bytes: number | null;
   hardware_label: string;
   hardware_class: string;
   visibility: SubmissionVisibility;
@@ -136,6 +181,9 @@ export interface PublicBenchmarkSubmission {
   submitter_avatar_url: string | null;
   verified_at: string;
   created_at: string;
+  model_title?: string | null;
+  model_quantization?: string | null;
+  model_publisher?: string | null;
 }
 
 export interface PublicCommunityAggregate {
@@ -155,6 +203,9 @@ export interface PublicCommunityAggregate {
   sample_count: number;
   contributor_count: number;
   updated_at: string;
+  median_peak_mem_bytes: number | null;
+  median_peak_gpu_mem_bytes: number | null;
+  median_latency_p50_ms: number | null;
 }
 
 export const SUBMISSION_STATUS_LABEL: Record<SubmissionStatus, string> = {
@@ -168,3 +219,21 @@ export const SUBMISSION_VISIBILITY_LABEL: Record<SubmissionVisibility, string> =
   public: "公开署名",
   anonymous: "匿名上榜",
 };
+
+export interface PublicBenchmarkSvg {
+  submission_id: number;
+  case_id: string;
+  svg: string;
+  artifact_id: string;
+  engine: string;
+  backend: string;
+  bundle_version: string;
+  reasoning_mode: ReasoningMode;
+  speed_metric: SpeedMetric;
+  speed_tps: number | null;
+  hardware_label: string;
+  hardware_class: string;
+  submitter_login: string | null;
+  submitter_avatar_url: string | null;
+  verified_at: string;
+}

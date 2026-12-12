@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { isSupabaseBrowserConfigured } from "@/lib/supabase-browser";
+import { checkAmIAdmin } from "@/modules/admin/client-api";
+import { formatLatency, formatResourceSummary } from "@/modules/community/metric-format";
 import {
   ensureAndFetchMyProfile,
   fetchMySubmissions,
@@ -55,7 +57,7 @@ function SubmissionCard({
     setFeedback(null);
     try {
       const updated = await updateMySubmission(item.id, { visibility, note });
-      onUpdated(updated);
+      onUpdated({ ...item, ...updated });
       setFeedback("已保存。");
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "保存失败");
@@ -127,6 +129,18 @@ function SubmissionCard({
         <div>
           <dt className="text-ink-3">展示方式</dt>
           <dd className="mt-1 text-ink">{SUBMISSION_VISIBILITY_LABEL[item.visibility]}</dd>
+        </div>
+        <div>
+          <dt className="text-ink-3">资源占用</dt>
+          <dd className="mt-1 text-ink">{formatResourceSummary(item)}</dd>
+        </div>
+        <div>
+          <dt className="text-ink-3">延迟 P50 / P95</dt>
+          <dd className="mt-1 text-ink">
+            {item.latency_p50_ms != null
+              ? `${formatLatency(item.latency_p50_ms)} / ${formatLatency(item.latency_p95_ms)}`
+              : "—"}
+          </dd>
         </div>
       </dl>
 
@@ -213,6 +227,7 @@ export function MeWorkspace() {
   const [loading, setLoading] = useState(configured);
   const [signedIn, setSignedIn] = useState(false);
   const [profile, setProfile] = useState<UserProfileRecord | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [submissions, setSubmissions] = useState<MyBenchmarkSubmission[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
@@ -227,12 +242,18 @@ export function MeWorkspace() {
       if (!session) {
         setSignedIn(false);
         setProfile(null);
+        setIsAdmin(false);
         setSubmissions([]);
         return;
       }
       setSignedIn(true);
-      const [prof, subs] = await Promise.all([ensureAndFetchMyProfile(), fetchMySubmissions()]);
+      const [prof, subs, adminFlag] = await Promise.all([
+        ensureAndFetchMyProfile(),
+        fetchMySubmissions(),
+        checkAmIAdmin(),
+      ]);
       setProfile(prof);
+      setIsAdmin(adminFlag);
       setDisplayName(prof?.display_name ?? "");
       setBio(prof?.bio ?? "");
       setSubmissions(subs);
@@ -252,13 +273,19 @@ export function MeWorkspace() {
         if (!session) {
           setSignedIn(false);
           setProfile(null);
+          setIsAdmin(false);
           setSubmissions([]);
           return;
         }
         setSignedIn(true);
-        const [prof, subs] = await Promise.all([ensureAndFetchMyProfile(), fetchMySubmissions()]);
+        const [prof, subs, adminFlag] = await Promise.all([
+          ensureAndFetchMyProfile(),
+          fetchMySubmissions(),
+          checkAmIAdmin(),
+        ]);
         if (cancelled) return;
         setProfile(prof);
+        setIsAdmin(adminFlag);
         setDisplayName(prof?.display_name ?? "");
         setBio(prof?.bio ?? "");
         setSubmissions(subs);
@@ -355,6 +382,14 @@ export function MeWorkspace() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  className="inline-flex h-9 items-center border border-seal bg-seal-tint px-3 font-mono text-xs text-seal no-underline transition-colors hover:bg-seal hover:text-paper"
+                >
+                  管理后台
+                </Link>
+              )}
               <Link
                 href={`/u?login=${encodeURIComponent(profile.github_login)}` as "/u"}
                 className="inline-flex h-9 items-center border border-rule px-3 font-mono text-xs text-ink no-underline transition-colors hover:border-ink hover:bg-seal-tint hover:text-seal"
