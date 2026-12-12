@@ -258,6 +258,32 @@ describe("dimension grouping, facets and resource metrics", () => {
     expect(row.outputTps).toBe(12);
     expect(row.decodeTps).toBeNull();
   });
+
+  it("falls back to submitted model identity when the artifact is not in the catalog", () => {
+    const unmatched = submission({
+      artifact_id: "Balanced",
+      model_title: "Qwen4-35B-A3B Balanced",
+      model_quantization: "IQ3_XXS",
+      model_publisher: "Qwen",
+    });
+    expect(submissionToRow(unmatched, undefined, hw).meta).toEqual({
+      title: "Qwen4-35B-A3B Balanced",
+      quantization: "IQ3_XXS",
+      model_publisher: "Qwen",
+      artifact_publisher: "",
+      sources: [],
+    });
+
+    const catalogMeta = {
+      title: "Catalog Title",
+      quantization: "Q4_K_M",
+      model_publisher: "Org",
+      artifact_publisher: "",
+      sources: [],
+    };
+    expect(submissionToRow(unmatched, catalogMeta, hw).meta).toBe(catalogMeta);
+    expect(submissionToRow(submission({ model_title: "  " }), undefined, hw).meta).toBeUndefined();
+  });
 });
 
 describe("summarize & hardwareOptions", () => {

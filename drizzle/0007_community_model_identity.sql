@@ -1,0 +1,35 @@
+CREATE OR REPLACE VIEW "public"."public_benchmark_submissions" AS
+SELECT
+  s."id",
+  s."artifact_id",
+  s."engine",
+  s."backend",
+  s."suite",
+  s."bundle_version",
+  s."scorer_version",
+  s."reasoning_mode",
+  s."speed_metric",
+  s."speed_tps",
+  s."passed",
+  s."total",
+  s."pass_rate",
+  s."peak_mem_bytes",
+  s."hardware_label",
+  s."hardware_class",
+  s."visibility",
+  CASE WHEN s."visibility" = 'public' THEN p."github_login" ELSE NULL END AS "submitter_login",
+  CASE WHEN s."visibility" = 'public' THEN p."avatar_url" ELSE NULL END AS "submitter_avatar_url",
+  COALESCE(s."reviewed_at", s."created_at") AS "verified_at",
+  s."created_at",
+  s."peak_gpu_mem_bytes",
+  s."decode_tps",
+  s."output_tps",
+  s."latency_p50_ms",
+  s."latency_p95_ms",
+  s."context_size",
+  NULLIF(btrim(s."payload"->>'model_title'), '') AS "model_title",
+  NULLIF(btrim(s."payload"->>'model_quantization'), '') AS "model_quantization",
+  NULLIF(btrim(s."payload"->>'model_publisher'), '') AS "model_publisher"
+FROM "public"."benchmark_submissions" s
+JOIN "public"."user_profiles" p ON p."user_id" = s."user_id"
+WHERE s."status" = 'approved' AND p."trust_level" <> 'blocked';

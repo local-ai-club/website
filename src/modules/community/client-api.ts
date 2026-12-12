@@ -93,6 +93,11 @@ const AGGREGATE_COLUMNS = `${LEGACY_AGGREGATE_COLUMNS}, median_peak_mem_bytes, m
 const LEGACY_SUBMISSION_COLUMNS =
   "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, visibility, submitter_login, submitter_avatar_url, verified_at, created_at";
 const SUBMISSION_COLUMNS = `${LEGACY_SUBMISSION_COLUMNS}, ${REPORT_METRIC_COLUMNS}`;
+const PUBLIC_SUBMISSION_PROJECTIONS = [
+  `${SUBMISSION_COLUMNS}, model_title, model_quantization, model_publisher`,
+  SUBMISSION_COLUMNS,
+  LEGACY_SUBMISSION_COLUMNS,
+] as const;
 
 const LEGACY_MY_SUBMISSION_COLUMNS =
   "id, artifact_id, engine, backend, suite, bundle_version, scorer_version, reasoning_mode, speed_metric, speed_tps, passed, total, pass_rate, peak_mem_bytes, hardware_label, hardware_class, binding_confidence, visibility, note, note_updated_at, status, reject_reason, reviewed_at, created_at";
@@ -102,24 +107,25 @@ function isMissingColumnError(err: unknown): boolean {
   return err instanceof Error && /column .* does not exist|42703/i.test(err.message);
 }
 
-// The report-metric columns ship in migration 0005; static deploys can land before it is
-// applied, so fall back to the legacy projection instead of blanking community tabs.
-async function withLegacyColumns<T>(
-  columns: string,
-  legacy: string,
+// Newer columns ship in later migrations (0005 report metrics, 0007 model identity); static
+// deploys can land before they are applied, so fall back to older projections instead of
+// blanking community tabs.
+async function withColumnFallbacks<T>(
+  projections: readonly string[],
   run: (columns: string) => Promise<T>,
 ): Promise<T> {
-  try {
-    return await run(columns);
-  } catch (err) {
-    if (!isMissingColumnError(err)) throw err;
-    return run(legacy);
+  for (let i = 0; ; i++) {
+    try {
+      return await run(projections[i]);
+    } catch (err) {
+      if (i >= projections.length - 1 || !isMissingColumnError(err)) throw err;
+    }
   }
 }
 
 export async function fetchMySubmissions(): Promise<MyBenchmarkSubmission[]> {
   const client = requireClient();
-  return withLegacyColumns(MY_SUBMISSION_COLUMNS, LEGACY_MY_SUBMISSION_COLUMNS, async (columns) => {
+  return withColumnFallbacks([MY_SUBMISSION_COLUMNS, LEGACY_MY_SUBMISSION_COLUMNS], async (columns) => {
     const { data, error } = await client
       .from("benchmark_submissions")
       .select(columns)
@@ -170,7 +176,7 @@ export async function fetchPublicUserProfile(login: string): Promise<PublicUserP
 export async function fetchPublicUserSubmissions(login: string): Promise<PublicBenchmarkSubmission[]> {
   const client = getSupabaseBrowserClient();
   if (!client || !login.trim()) return [];
-  return withLegacyColumns(SUBMISSION_COLUMNS, LEGACY_SUBMISSION_COLUMNS, async (columns) => {
+  return withColumnFallbacks(PUBLIC_SUBMISSION_PROJECTIONS, async (columns) => {
     const { data, error } = await client
       .from("public_benchmark_submissions")
       .select(columns)
@@ -194,7 +200,7 @@ export async function fetchPublicBenchmarks(): Promise<PublicBenchmarksResult> {
   const client = getSupabaseBrowserClient();
   if (!client) return { aggregates: [], submissions: [], aggregateTotal: 0, submissionTotal: 0 };
   const [aggregates, submissions] = await Promise.all([
-    withLegacyColumns(AGGREGATE_COLUMNS, LEGACY_AGGREGATE_COLUMNS, (columns) =>
+    withColumnFallbacks([AGGREGATE_COLUMNS, LEGACY_AGGREGATE_COLUMNS], (columns) =>
       fetchAllPages<PublicCommunityAggregate>(async (from, to, withCount) => {
       const res = await client
         .from("public_community_aggregates")
@@ -212,7 +218,7 @@ export async function fetchPublicBenchmarks(): Promise<PublicBenchmarksResult> {
       return { data: res.data as PublicCommunityAggregate[] | null, error: res.error, count: res.count };
       }),
     ),
-    withLegacyColumns(SUBMISSION_COLUMNS, LEGACY_SUBMISSION_COLUMNS, (columns) =>
+    withColumnFallbacks(PUBLIC_SUBMISSION_PROJECTIONS, (columns) =>
       fetchAllPages<PublicBenchmarkSubmission>(async (from, to, withCount) => {
       const res = await client
         .from("public_benchmark_submissions")
